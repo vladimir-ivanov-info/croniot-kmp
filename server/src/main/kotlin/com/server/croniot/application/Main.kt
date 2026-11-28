@@ -179,6 +179,12 @@ fun initDatabase(dataSource: DataSource) {
     DatabaseMigrator.migrate(dataSource)
 }
 
+// How long Netty may take to send one response before it drops the connection
+// (Ktor's default is 10 s). A device writes a firmware image to flash as it
+// downloads it, at roughly 40 KB/s, so a 2 MB image takes about a minute; with
+// the default a slow device is cut off before it has the whole image.
+private const val RESPONSE_WRITE_TIMEOUT_SECONDS = 300
+
 fun main() {
     ensureDockerComposeRunning()
     AdminUiLauncher.start()
@@ -220,6 +226,7 @@ fun main() {
             Netty,
             environment = applicationEnvironment { },
             configure = {
+                responseWriteTimeoutSeconds = RESPONSE_WRITE_TIMEOUT_SECONDS
                 connector {
                     host = "0.0.0.0"
                     port = 8090
