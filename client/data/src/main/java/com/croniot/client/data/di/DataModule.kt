@@ -175,7 +175,7 @@ val dataModule = module {
     single<TasksDataSource> {
         TasksDataSourceImpl(
             taskApi = get(),
-            localDatasource = get(),
+            hostHolder = get(),
             appScope = get(named("appScope")),
         )
     }
@@ -192,7 +192,7 @@ val dataModule = module {
         FeatureFlagRepositoryImpl(
             api = get(),
             localDatasource = get(),
-            serverConfigLocalDatasource = get(),
+            hostHolder = get(),
             appScope = get(named("appScope")),
         )
     }
@@ -204,7 +204,7 @@ val dataModule = module {
     single<RemoteSensorDataSource> {
         RemoteSensorDataSourceImpl(
             appScope = get(named("appScope")),
-            localDatasource = get(),
+            hostHolder = get(),
         )
     }
 

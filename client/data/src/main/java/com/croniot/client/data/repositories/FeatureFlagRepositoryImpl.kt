@@ -5,8 +5,8 @@ import Outcome
 import com.croniot.client.core.config.ServerConfig
 import com.croniot.client.core.util.StringUtil.generateUniqueString
 import com.croniot.client.data.source.local.FeatureFlagLocalDatasource
-import com.croniot.client.data.source.local.ServerConfigLocalDatasource
 import com.croniot.client.data.source.remote.http.FeatureFlagApi
+import com.croniot.client.data.source.remote.http.HostHolder
 import com.croniot.client.data.source.remote.mqtt.MqttDataProcessorFeatureFlag
 import com.croniot.client.data.util.TaggingSocketFactory
 import com.croniot.client.domain.models.FeatureFlagError
@@ -19,7 +19,6 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import org.eclipse.paho.client.mqttv3.MqttClient
@@ -30,7 +29,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class FeatureFlagRepositoryImpl(
     private val api: FeatureFlagApi,
     private val localDatasource: FeatureFlagLocalDatasource,
-    private val serverConfigLocalDatasource: ServerConfigLocalDatasource,
+    private val hostHolder: HostHolder,
     private val appScope: CoroutineScope,
 ) : FeatureFlagRepository {
 
@@ -69,9 +68,8 @@ class FeatureFlagRepositoryImpl(
         appScope.launch(Dispatchers.IO) {
             mqttHandler?.disconnect()
 
-            val ip = serverConfigLocalDatasource.getServerIp().first()
-                ?: ServerConfig.DEFAULT_MQTT_HOST
-            val brokerUrl = "tcp://${ip}:${ServerConfig.MQTT_PORT}"
+            // Same host as the HTTP client (HostHolder), so the two can never point at different servers.
+            val brokerUrl = "tcp://${hostHolder.host}:${ServerConfig.MQTT_PORT}"
             val clientId = ServerConfig.mqttClientId + "FF" + generateUniqueString(8)
             val mqttClient = MqttClient(brokerUrl, clientId, null)
 

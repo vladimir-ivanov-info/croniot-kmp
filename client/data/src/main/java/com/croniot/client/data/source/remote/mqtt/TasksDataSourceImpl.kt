@@ -4,7 +4,7 @@ import MqttHandler
 import Outcome
 import com.croniot.client.core.config.ServerConfig
 import com.croniot.client.data.mappers.toModel
-import com.croniot.client.data.source.local.ServerConfigLocalDatasource
+import com.croniot.client.data.source.remote.http.HostHolder
 import com.croniot.client.data.source.remote.http.TaskApi
 import com.croniot.client.data.util.TaggingSocketFactory
 import com.croniot.client.domain.errors.RemoteError
@@ -23,7 +23,6 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import map
 import org.eclipse.paho.client.mqttv3.MqttClient
@@ -33,7 +32,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 class TasksDataSourceImpl(
     private val taskApi: TaskApi,
-    private val localDatasource: ServerConfigLocalDatasource,
+    private val hostHolder: HostHolder,
     private val appScope: CoroutineScope,
 ) : TasksDataSource {
 
@@ -41,8 +40,8 @@ class TasksDataSourceImpl(
     private val progressHandlers = ConcurrentHashMap<String, MqttHandler>()
 
     private suspend fun mqttBrokerUrl(): String {
-        val ip = localDatasource.getServerIp().first() ?: ServerConfig.DEFAULT_MQTT_HOST
-        return "tcp://${ip}:${ServerConfig.MQTT_PORT}"
+        // Same host as the HTTP client (HostHolder), so the two can never point at different servers.
+        return "tcp://${hostHolder.host}:${ServerConfig.MQTT_PORT}"
     }
 
     override suspend fun listenTasks(

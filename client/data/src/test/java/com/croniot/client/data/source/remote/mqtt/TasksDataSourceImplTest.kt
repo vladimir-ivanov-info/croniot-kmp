@@ -4,7 +4,7 @@ import MqttHandler
 import Outcome
 import android.os.StrictMode
 import android.util.Log
-import com.croniot.client.data.source.local.ServerConfigLocalDatasource
+import com.croniot.client.data.source.remote.http.HostHolder
 import com.croniot.client.data.source.remote.http.TaskApi
 import com.croniot.client.domain.errors.RemoteError
 import com.croniot.client.domain.errors.TaskError
@@ -33,7 +33,6 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.eclipse.paho.client.mqttv3.MqttCallback
 import org.eclipse.paho.client.mqttv3.MqttClient
@@ -50,7 +49,7 @@ import java.time.ZonedDateTime
 class TasksDataSourceImplTest {
 
     private val taskApi: TaskApi = mockk()
-    private val localDatasource: ServerConfigLocalDatasource = mockk()
+    private val hostHolder = HostHolder(initial = "10.0.0.5")
     private val appScope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined)
     private lateinit var dataSource: TasksDataSourceImpl
 
@@ -59,7 +58,7 @@ class TasksDataSourceImplTest {
         mockkStatic(Log::class)
         every { Log.d(any(), any()) } returns 0
         every { Log.e(any(), any(), any()) } returns 0
-        dataSource = TasksDataSourceImpl(taskApi, localDatasource, appScope)
+        dataSource = TasksDataSourceImpl(taskApi, hostHolder, appScope)
     }
 
     @AfterEach
@@ -262,7 +261,6 @@ class TasksDataSourceImplTest {
 
     @Test
     fun `WHEN listenTasks is called for the first time THEN it creates a handler and does not disconnect anything`() = runTest {
-        coEvery { localDatasource.getServerIp() } returns flowOf("10.0.0.5")
         stubMqttConstruction()
 
         dataSource.listenTasks("device-1") { }
@@ -272,7 +270,6 @@ class TasksDataSourceImplTest {
 
     @Test
     fun `WHEN listenTasks is called again for the same device THEN it disconnects the previous handler`() = runTest {
-        coEvery { localDatasource.getServerIp() } returns flowOf("10.0.0.5")
         stubMqttConstruction()
 
         dataSource.listenTasks("device-1") { }
@@ -282,8 +279,8 @@ class TasksDataSourceImplTest {
     }
 
     @Test
-    fun `WHEN no server ip is stored THEN listenTasks falls back to the default MQTT host`() = runTest {
-        coEvery { localDatasource.getServerIp() } returns flowOf(null)
+    fun `WHEN the host holder points at another host THEN listenTasks still creates a handler`() = runTest {
+        hostHolder.host = "10.0.0.9"
         stubMqttConstruction()
 
         dataSource.listenTasks("device-1") { }
@@ -293,7 +290,6 @@ class TasksDataSourceImplTest {
 
     @Test
     fun `WHEN listenTaskStateInfos is called for the first time THEN it creates a handler and does not disconnect anything`() = runTest {
-        coEvery { localDatasource.getServerIp() } returns flowOf("10.0.0.5")
         stubMqttConstruction()
 
         dataSource.listenTaskStateInfos("device-1") { }
@@ -303,7 +299,6 @@ class TasksDataSourceImplTest {
 
     @Test
     fun `WHEN listenTaskStateInfos is called again for the same device THEN it disconnects the previous handler`() = runTest {
-        coEvery { localDatasource.getServerIp() } returns flowOf("10.0.0.5")
         stubMqttConstruction()
 
         dataSource.listenTaskStateInfos("device-1") { }
@@ -314,7 +309,6 @@ class TasksDataSourceImplTest {
 
     @Test
     fun `WHEN listenTasks and listenTaskStateInfos are both called THEN they track handlers independently per map`() = runTest {
-        coEvery { localDatasource.getServerIp() } returns flowOf("10.0.0.5")
         stubMqttConstruction()
 
         dataSource.listenTasks("device-1") { }
@@ -330,7 +324,6 @@ class TasksDataSourceImplTest {
 
     @Test
     fun `WHEN an mqtt message arrives THEN listenTasks forwards it as a new task with the device uuid overridden`() = runTest {
-        coEvery { localDatasource.getServerIp() } returns flowOf("10.0.0.5")
         stubMqttConstruction()
         val callbackSlot = io.mockk.slot<MqttCallback>()
         every { anyConstructed<MqttClient>().setCallback(capture(callbackSlot)) } just Runs
