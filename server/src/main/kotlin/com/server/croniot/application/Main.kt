@@ -186,7 +186,11 @@ fun initDatabase(dataSource: DataSource) {
 private const val RESPONSE_WRITE_TIMEOUT_SECONDS = 300
 
 fun main() {
-    ensureDockerComposeRunning()
+    // In dev the server starts Postgres through docker compose (ADR 0005). In the production
+    // container there is no docker binary and the compose stack is managed from outside.
+    if (!System.getenv("CRONIOT_MANAGE_DOCKER").equals("false", ignoreCase = true)) {
+        ensureDockerComposeRunning()
+    }
     AdminUiLauncher.start()
 
     Runtime.getRuntime().addShutdownHook(
