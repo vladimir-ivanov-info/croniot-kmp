@@ -30,6 +30,7 @@ import org.slf4j.event.Level
 import java.io.File
 import java.security.KeyStore
 import javax.sql.DataSource
+import kotlin.system.exitProcess
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -250,5 +251,8 @@ fun main() {
         ).start(wait = true)
     } catch (e: Throwable) {
         logger.error(e) { "Fatal error during server startup" }
+        // Without this the JVM stays alive (Hikari, MQTT and log threads are non-daemon) with
+        // nothing listening, and Docker's restart policy never sees a failure.
+        exitProcess(1)
     }
 }
