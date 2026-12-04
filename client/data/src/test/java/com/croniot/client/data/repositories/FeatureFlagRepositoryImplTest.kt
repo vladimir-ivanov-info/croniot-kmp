@@ -5,8 +5,8 @@ import Outcome
 import android.os.StrictMode
 import android.util.Log
 import com.croniot.client.data.source.local.FeatureFlagLocalDatasource
-import com.croniot.client.data.source.local.ServerConfigLocalDatasource
 import com.croniot.client.data.source.remote.http.FeatureFlagApi
+import com.croniot.client.data.source.remote.http.HostHolder
 import com.croniot.client.domain.models.FeatureFlagError
 import croniot.messages.MessageFactory
 import croniot.models.dto.FeatureFlagDto
@@ -49,7 +49,7 @@ class FeatureFlagRepositoryImplTest {
 
     private val api: FeatureFlagApi = mockk()
     private val localDatasource: FeatureFlagLocalDatasource = mockk()
-    private val serverConfigLocalDatasource: ServerConfigLocalDatasource = mockk()
+    private val hostHolder = HostHolder(initial = "10.0.0.5")
     private val appScope: CoroutineScope = CoroutineScope(UnconfinedTestDispatcher())
     private lateinit var repository: FeatureFlagRepositoryImpl
 
@@ -63,7 +63,7 @@ class FeatureFlagRepositoryImplTest {
         repository = FeatureFlagRepositoryImpl(
             api = api,
             localDatasource = localDatasource,
-            serverConfigLocalDatasource = serverConfigLocalDatasource,
+            hostHolder = hostHolder,
             appScope = appScope,
         )
     }
@@ -203,8 +203,8 @@ class FeatureFlagRepositoryImplTest {
     }
 
     @Test
-    fun `WHEN no server ip is stored THEN startMqttListener creates a handler using the default host`() = runTest {
-        coEvery { serverConfigLocalDatasource.getServerIp() } returns flowOf(null)
+    fun `WHEN the host holder points at another host THEN startMqttListener still creates a handler`() = runTest {
+        hostHolder.host = "10.0.0.9"
         stubMqttConstruction()
 
         repository.startMqttListener()
@@ -215,7 +215,6 @@ class FeatureFlagRepositoryImplTest {
 
     @Test
     fun `WHEN startMqttListener is called again THEN it disconnects the previous handler`() = runTest {
-        coEvery { serverConfigLocalDatasource.getServerIp() } returns flowOf("10.0.0.5")
         stubMqttConstruction()
 
         repository.startMqttListener()
@@ -227,7 +226,6 @@ class FeatureFlagRepositoryImplTest {
 
     @Test
     fun `WHEN a flag update message arrives THEN startMqttListener forwards it to the cache and the local datasource`() = runTest {
-        coEvery { serverConfigLocalDatasource.getServerIp() } returns flowOf("10.0.0.5")
         coJustRun { localDatasource.updateFlag(any(), any()) }
         stubMqttConstruction()
         val callbackSlot = slot<MqttCallback>()
