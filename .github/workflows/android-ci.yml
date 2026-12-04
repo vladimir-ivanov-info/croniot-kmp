@@ -1,9 +1,22 @@
 name: Android CI
 
+# Server, admin panel and deploy files cannot break the Android build: skip it for those.
 on:
   pull_request:
+    paths-ignore:
+      - 'server/**'
+      - 'admin-ui/**'
+      - 'deploy/**'
+      - '.github/workflows/server*.yml'
+      - '.github/workflows/admin-ui.yml'
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'server/**'
+      - 'admin-ui/**'
+      - 'deploy/**'
+      - '.github/workflows/server*.yml'
+      - '.github/workflows/admin-ui.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
