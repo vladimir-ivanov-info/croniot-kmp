@@ -1,13 +1,16 @@
-# Use an official OpenJDK runtime as a parent image
-FROM amazoncorretto:17.0.7-alpine
+# Imagen de producción del servidor. El JAR lo compila el CI (./gradlew :server:shadowJar)
+# y se copia aquí: la imagen no compila nada.
+# Secretos (.env) y keystore (.p12) NO van en la imagen: se inyectan en el VPS (deploy/).
+FROM amazoncorretto:21-alpine
 
-# Set the working directory in the container
 WORKDIR /app
 
-# Copy the JAR file to the container
-COPY build/libs/IoTServer-all.jar /app/IoTServer-all.jar
-# Copy the secrets.json file to the container
-COPY app/secrets.json /app/secrets.json
+COPY build/libs/server-1.0.0-all.jar /app/server.jar
 
-# Run the JAR file
-CMD ["java", "-jar", "/app/IoTServer-all.jar"]
+# 8090 HTTP, 8443 HTTPS (el keystore se monta en /app/croniot-keystore.p12)
+EXPOSE 8090 8443
+
+# No hay admin-ui dentro del contenedor: se evita el warning de AdminUiLauncher
+ENV CRONIOT_ADMIN_UI=false
+
+ENTRYPOINT ["java", "-jar", "/app/server.jar"]
