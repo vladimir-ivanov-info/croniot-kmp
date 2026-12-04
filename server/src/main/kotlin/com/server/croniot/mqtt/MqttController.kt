@@ -7,7 +7,6 @@ import com.server.croniot.di.DI
 import com.server.croniot.services.LogStream
 import croniot.messages.MessageFactory
 import croniot.messages.MessageTask
-import croniot.models.Device
 import croniot.models.MqttTopics
 import croniot.models.Task
 import croniot.models.dto.SensorDataDto
@@ -44,6 +43,7 @@ object MqttController {
     private const val EVENT_TOPIC_PREFIX = "/iot_to_server/events/"
     private const val SENSOR_BATCH_TOPIC_PREFIX = "/iot_to_server/sensor_batch/"
     private const val STATUS_TOPIC_PREFIX = "/iot_to_server/status/"
+    private const val TASK_PROGRESS_TOPIC_PREFIX = "/iot_to_server/task_progress_update/"
 
     private val exceptionHandler = CoroutineExceptionHandler { context, throwable ->
         logger.error(throwable) { "Uncaught exception in MqttController scope (context=$context)" }
@@ -100,15 +100,15 @@ object MqttController {
 
         deviceMqttClient.connect()
 
-        initTaskStateController()
+        initTaskProgressController()
         initDeviceLogController()
         initSensorBatchController()
         initDeviceStatusController()
     }
 
     // Plan §12.4 PR11 / §5: a single wildcard subscription per stream
-    // ("una sola suscripción con comodín", not one MqttClient per device
-    // like initTaskStateController() above) - the concrete device UUID
+    // ("una sola suscripción con comodín", not one MqttClient per device)
+    // - the concrete device UUID
     // is parsed out of each message's own resolved topic instead of
     // being baked into a per-device client. Binary-safe (BinaryMqttSubscriber,
     // not the shared MqttHandler) since the payload is CBOR, not JSON.
@@ -200,47 +200,27 @@ object MqttController {
         }
     }
 
-    fun initTaskStateController() {
-        val devices = DI.appComponent.deviceRepository().getAll()
-        val iotDevices = devices.filter { it.iot }
-
-        for (device in iotDevices) {
-            scope.launch {
-                val topic = "/iot_to_server/task_progress_update/${device.uuid}"
-                val mqttClient = MqttClient(
-                    Global.secrets.mqttBrokerUrl,
-                    Global.secrets.mqttClientId + Global.generateUniqueString(8),
-                    MemoryPersistence(),
-                )
-                synchronized(deviceClients) { deviceClients.add(mqttClient) }
-
-                val taskController = DI.appComponent.taskController()
-                MqttHandler(
-                    mqttClient,
-                    MqttDataProcessorTaskProgress(device.uuid, taskController),
-                    topic,
-                    scope
-                )
-            }
-        }
-    }
-
-    fun listenToNewDevice(device: Device) {
-        val topic = "/iot_to_server/task_progress_update/${device.uuid}"
-        val mqttClient = MqttClient(
+    // Task progress of every device, one wildcard subscription (same shape as the other
+    // streams): a device registered while the server is running needs no extra step.
+    // QoS and JSON string payloads are what MqttHandler used for this stream.
+    private fun initTaskProgressController() {
+        val taskController = DI.appComponent.taskController()
+        val progressClient = MqttClient(
             Global.secrets.mqttBrokerUrl,
             Global.secrets.mqttClientId + Global.generateUniqueString(8),
             MemoryPersistence(),
         )
-        synchronized(deviceClients) { deviceClients.add(mqttClient) }
-
-        val taskController = DI.appComponent.taskController()
-        MqttHandler(
-            mqttClient,
-            MqttDataProcessorTaskProgress(device.uuid, taskController),
-            topic,
-            scope
-        )
+        synchronized(deviceClients) { deviceClients.add(progressClient) }
+        BinaryMqttSubscriber(
+            progressClient,
+            "$TASK_PROGRESS_TOPIC_PREFIX+",
+            qos = MqttHandler.DEFAULT_QOS,
+            scope = scope,
+        ) { topic, payload ->
+            val deviceUuid = topic.removePrefix(TASK_PROGRESS_TOPIC_PREFIX)
+            MqttDataProcessorTaskProgress(deviceUuid, taskController)
+                .process(topic, String(payload, Charsets.UTF_8))
+        }
     }
 
     suspend fun sendTaskToDevice(deviceUuid: String, task: Task) {

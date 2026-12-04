@@ -1,13 +1,11 @@
 package com.server.croniot.services
 
-import com.server.croniot.application.ApplicationScope
 import com.server.croniot.application.DomainException
 import com.server.croniot.application.JwtConfig
 import com.server.croniot.data.db.daos.VerifyPasswordResult
 import com.server.croniot.data.repositories.AccountRepository
 import com.server.croniot.data.repositories.DeviceRepository
 import com.server.croniot.data.repositories.DeviceTokenRepository
-import com.server.croniot.mqtt.MqttController
 import com.server.croniot.testsupport.Fixtures
 import croniot.messages.LoginDto
 import croniot.models.Account
@@ -15,15 +13,11 @@ import croniot.models.Device
 import croniot.models.errors.DomainError
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import io.mockk.verify
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 class LoginServiceTest {
@@ -32,7 +26,6 @@ class LoginServiceTest {
     private val deviceRepository: DeviceRepository = mockk(relaxUnitFun = true)
     private val deviceTokenRepository: DeviceTokenRepository = mockk()
     private val refreshTokenService: RefreshTokenService = mockk()
-    private val applicationScope = ApplicationScope()
     private val jwtConfig = JwtConfig(Fixtures.secrets())
 
     private val service = LoginService(
@@ -41,7 +34,6 @@ class LoginServiceTest {
         deviceTokenRepository = deviceTokenRepository,
         jwtConfig = jwtConfig,
         refreshTokenService = refreshTokenService,
-        applicationScope = applicationScope,
     )
 
     private val loginDto = LoginDto(
@@ -51,18 +43,6 @@ class LoginServiceTest {
         deviceToken = null,
         deviceProperties = emptyMap(),
     )
-
-    @BeforeEach
-    fun setUp() {
-        mockkObject(MqttController)
-        every { MqttController.listenToNewDevice(any()) } returns Unit
-    }
-
-    @AfterEach
-    fun tearDown() {
-        unmockkObject(MqttController)
-        applicationScope.shutdown()
-    }
 
     @Test
     fun `WHEN password does not match THEN login throws InvalidCredentials`() {

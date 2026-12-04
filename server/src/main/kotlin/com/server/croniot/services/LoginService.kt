@@ -1,6 +1,5 @@
 package com.server.croniot.services
 
-import com.server.croniot.application.ApplicationScope
 import com.server.croniot.application.DomainException
 import com.server.croniot.application.JwtConfig
 import com.server.croniot.data.db.daos.VerifyPasswordResult
@@ -8,14 +7,12 @@ import com.server.croniot.data.mappers.toDto
 import com.server.croniot.data.repositories.AccountRepository
 import com.server.croniot.data.repositories.DeviceRepository
 import com.server.croniot.data.repositories.DeviceTokenRepository
-import com.server.croniot.mqtt.MqttController
 import croniot.messages.LoginDto
 import croniot.models.Device
 import croniot.models.LoginResultDto
 import croniot.models.RefreshTokenResultDto
 import croniot.models.Result
 import croniot.models.errors.DomainError
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 class LoginService @Inject constructor(
@@ -24,7 +21,6 @@ class LoginService @Inject constructor(
     private val deviceTokenRepository: DeviceTokenRepository,
     private val jwtConfig: JwtConfig,
     private val refreshTokenService: RefreshTokenService,
-    private val applicationScope: ApplicationScope,
 ) {
 
     fun login(loginDto: LoginDto): LoginResultDto {
@@ -58,10 +54,6 @@ class LoginService @Inject constructor(
             iot = false,
         )
         deviceRepository.createDevice(newDevice, accountId)
-
-        applicationScope.launch {
-            MqttController.listenToNewDevice(newDevice)
-        }
 
         val account = accountRepository.getAccount(accountEmail)
             ?: throw DomainException(DomainError.Internal("Account fetch failed."))
