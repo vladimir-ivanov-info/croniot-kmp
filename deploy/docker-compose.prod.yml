@@ -24,6 +24,10 @@ services:
       CRONIOT_KEYSTORE_PASSWORD: ${CRONIOT_KEYSTORE_PASSWORD}
       CRONIOT_JWT_SECRET_CURRENT: ${CRONIOT_JWT_SECRET_CURRENT}
       CRONIOT_JWT_SECRET_PREVIOUS: ${CRONIOT_JWT_SECRET_PREVIOUS:-}
+      # Hora de Madrid para la JVM: /dateTime, /hour, /minute y /second responden con la hora
+      # local del proceso (la leen los dispositivos) y los logs salen en esa hora. Las columnas
+      # de fecha son TIMESTAMPTZ, así que los datos guardados no cambian.
+      TZ: Europe/Madrid
     ports:
       - "8090:8090"
       - "8443:8443"
