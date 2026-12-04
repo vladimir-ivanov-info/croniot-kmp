@@ -15,6 +15,7 @@ import io.mockk.slot
 import io.mockk.unmockkObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -57,5 +58,18 @@ class SensorsDataControllerTest {
         controller.processSensorData("unknown-device", MessageSensorData(sensorTypeUid = 7L, value = "23.5"))
 
         coVerify(exactly = 0) { MqttController.sendSensorData(any()) }
+    }
+
+    @Test
+    fun `WHEN the topic is a device sensor_data topic THEN the uuid is extracted`() {
+        assertEquals("watering_system_3", SensorsDataController.deviceUuidFromTopic("/watering_system_3/sensor_data"))
+    }
+
+    @Test
+    fun `WHEN the topic is not a device sensor_data topic THEN no uuid is returned`() {
+        assertNull(SensorsDataController.deviceUuidFromTopic("/server_to_app/device-uuid/sensor_data"))
+        assertNull(SensorsDataController.deviceUuidFromTopic("//sensor_data"))
+        assertNull(SensorsDataController.deviceUuidFromTopic("/device-uuid/other"))
+        assertNull(SensorsDataController.deviceUuidFromTopic("device-uuid/sensor_data"))
     }
 }
