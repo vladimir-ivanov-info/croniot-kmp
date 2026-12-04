@@ -13,4 +13,7 @@ EXPOSE 8090 8443
 # No hay admin-ui dentro del contenedor: se evita el warning de AdminUiLauncher
 ENV CRONIOT_ADMIN_UI=false
 
+# En producción el compose se gestiona desde fuera: no hay `docker` dentro del contenedor
+ENV CRONIOT_MANAGE_DOCKER=false
+
 ENTRYPOINT ["java", "-jar", "/app/server.jar"]
