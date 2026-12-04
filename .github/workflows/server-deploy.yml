@@ -1,0 +1,124 @@
+name: Server Deploy
+
+# Los tests ya los ejecuta server.yml en cada PR. Aquí solo se empaqueta y se despliega
+# cuando el código llega a main (o a mano desde la pestaña Actions).
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'server/**'
+      - 'shared/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'deploy/**'
+      - '.github/workflows/server-deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: server-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}/server
+  DEPLOY_DIR: /opt/croniot
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle (with cache)
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build fat JAR
+        run: ./gradlew :server:shadowJar -x test --stacktrace
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host vps
+            HostName ${{ secrets.VPS_HOST }}
+            User ${{ secrets.VPS_USER }}
+            IdentityFile ~/.ssh/id_deploy
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Sync compose files
+        run: |
+          ssh vps "mkdir -p $DEPLOY_DIR/mosquitto"
+          scp deploy/docker-compose.prod.yml vps:$DEPLOY_DIR/docker-compose.yml
+          scp deploy/mosquitto/mosquitto.conf vps:$DEPLOY_DIR/mosquitto/mosquitto.conf
+
+      - name: Deploy and verify (rollback on failure)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          NEW_TAG: ${{ github.sha }}
+        run: |
+          echo "$GHCR_TOKEN" | ssh vps "docker login ghcr.io -u $GHCR_USER --password-stdin"
+          ssh vps "NEW_TAG=$NEW_TAG DEPLOY_DIR=$DEPLOY_DIR bash -s" <<'REMOTE'
+          set -u
+          cd "$DEPLOY_DIR"
+          PREV_TAG=$(cat .current_tag 2>/dev/null || echo "")
+
+          set_tag() {
+            if grep -q '^IMAGE_TAG=' .env; then
+              sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$1/" .env
+            else
+              echo "IMAGE_TAG=$1" >> .env
+            fi
+          }
+
+          set_tag "$NEW_TAG"
+          docker compose pull server
+          docker compose up -d
+
+          # Espera a que el healthcheck del servidor pase (máx ~3 min)
+          for i in $(seq 1 36); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q server)" 2>/dev/null || echo none)
+            [ "$status" = "healthy" ] && { echo "$NEW_TAG" > .current_tag; echo "Deploy OK: $NEW_TAG"; docker image prune -f >/dev/null; exit 0; }
+            sleep 5
+          done
+
+          echo "Healthcheck failed. Server logs:"
+          docker compose logs --tail 80 server
+          if [ -n "$PREV_TAG" ]; then
+            echo "Rolling back to $PREV_TAG"
+            set_tag "$PREV_TAG"
+            docker compose up -d
+          fi
+          exit 1
+          REMOTE
