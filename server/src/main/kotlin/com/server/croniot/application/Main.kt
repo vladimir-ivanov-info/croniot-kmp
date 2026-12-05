@@ -116,6 +116,7 @@ fun Application.module(testing: Boolean = false) {
         adminDirectoryController = appComponent.adminDirectoryController(),
         adminServerLogLevelController = appComponent.adminServerLogLevelController(),
         otaController = appComponent.otaController(),
+        healthController = appComponent.healthController(),
     )
     routeInitializer.setupRoutes(this)
 }
