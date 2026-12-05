@@ -2,6 +2,7 @@ package com.server.croniot.http
 
 import com.server.croniot.application.ApplicationScope
 import com.server.croniot.mqtt.MqttController
+import com.server.croniot.mqtt.SensorInterestRegistry
 import com.server.croniot.services.DeviceService
 import croniot.messages.MessageSensorData
 import croniot.models.Device
@@ -23,7 +24,8 @@ class SensorsDataControllerTest {
 
     private val deviceService: DeviceService = mockk()
     private val applicationScope = ApplicationScope()
-    private val controller = SensorsDataController(deviceService, applicationScope)
+    private val interest: SensorInterestRegistry = mockk { every { isWanted(any()) } returns true }
+    private val controller = SensorsDataController(deviceService, applicationScope, interest)
 
     @BeforeEach
     fun setUp() {
@@ -71,5 +73,15 @@ class SensorsDataControllerTest {
         assertNull(SensorsDataController.deviceUuidFromTopic("//sensor_data"))
         assertNull(SensorsDataController.deviceUuidFromTopic("/device-uuid/other"))
         assertNull(SensorsDataController.deviceUuidFromTopic("device-uuid/sensor_data"))
+    }
+
+    @Test
+    fun `WHEN no app is watching the device THEN processSensorData does not forward`() {
+        every { interest.isWanted("device-uuid") } returns false
+        every { deviceService.getLazy("device-uuid") } returns Device(uuid = "device-uuid", name = "d", iot = true)
+
+        controller.processSensorData("device-uuid", MessageSensorData(sensorTypeUid = 7L, value = "23.5"))
+
+        coVerify(exactly = 0) { MqttController.sendSensorData(any()) }
     }
 }
