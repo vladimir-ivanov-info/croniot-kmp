@@ -65,7 +65,6 @@ class TaskController @Inject constructor(
                             deviceUuid,
                             taskTypeUid,
                             taskUid,
-                            taskTypeId,
                             taskState,
                             taskProgress,
                             errorMessage
@@ -102,6 +101,13 @@ class TaskController @Inject constructor(
         val task = taskService.create(taskTypeId, taskTypeUid) ?: return
         // println("[RTT] handleNewTask create: ${System.currentTimeMillis() - t0}ms")
 
+        // task_state_info.task refers to task.id, not to task_type.id
+        val taskId = tasksRepository.getId(deviceUuid, taskTypeUid, task.uid)
+        if (taskId == null) {
+            logger.error { "Task ${task.uid} (type $taskTypeUid) of $deviceUuid was just created but not found" }
+            return
+        }
+
         val stateInfo = TaskStateInfo(
             taskTypeUid,
             ZonedDateTime.now(),
@@ -109,7 +115,7 @@ class TaskController @Inject constructor(
             taskProgress,
             errorMessage,
         )
-        taskService.createTaskState(stateInfo, taskTypeId)
+        taskService.createTaskState(stateInfo, taskId)
         // println("[RTT] handleNewTask createState: ${System.currentTimeMillis() - t0}ms")
 
         val taskWithState = task.copy(mostRecentStateInfo = stateInfo)
@@ -125,13 +131,13 @@ class TaskController @Inject constructor(
         deviceUuid: String,
         taskTypeUid: Long,
         taskUid: Long,
-        taskTypeId: Long,
         taskState: String,
         taskProgress: Double,
         errorMessage: String,
     ) {
         val t0 = System.currentTimeMillis()
         val task = tasksRepository.get(deviceUuid, taskTypeUid, taskUid) ?: return
+        val taskId = tasksRepository.getId(deviceUuid, taskTypeUid, taskUid) ?: return
         logger.debug { "handleExistingTask get: ${System.currentTimeMillis() - t0}ms" }
 
         val stateInfo = TaskStateInfo(
@@ -141,7 +147,7 @@ class TaskController @Inject constructor(
             taskProgress,
             errorMessage,
         )
-        taskService.createTaskState(stateInfo, taskTypeId)
+        taskService.createTaskState(stateInfo, taskId)
         logger.debug { "handleExistingTask createState: ${System.currentTimeMillis() - t0}ms" }
 
         val stateInfoDto = stateInfo.toDto()

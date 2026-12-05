@@ -11,6 +11,9 @@ interface TaskDao {
 
     fun get(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Task?
 
+    /** Primary key of the task in the database (what task_state_info.task refers to), or null. */
+    fun getId(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Long?
+
     fun getAll(deviceUuid: String): List<Task>
 
     fun getAllStateInfoHistory(
