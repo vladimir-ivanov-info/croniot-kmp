@@ -6,10 +6,13 @@ import com.server.croniot.data.db.daos.DeviceJooqDaoImpl
 import com.server.croniot.data.db.daos.DeviceLogJooqDaoImpl
 import com.server.croniot.data.db.daos.IngestBatchJooqDaoImpl
 import com.server.croniot.data.db.daos.IngestBatchRow
+import com.server.croniot.data.db.daos.SensorDataJooqDaoImpl
 import com.server.croniot.data.db.entities.DeviceEntity
 import com.server.croniot.jooq.tables.DeviceEvent.Companion.DEVICE_EVENT
 import com.server.croniot.jooq.tables.DeviceLog.Companion.DEVICE_LOG
 import com.server.croniot.jooq.tables.IngestBatch.Companion.INGEST_BATCH
+import com.server.croniot.jooq.tables.SensorData.Companion.SENSOR_DATA
+import com.server.croniot.jooq.tables.SensorType.Companion.SENSOR_TYPE
 import com.server.croniot.jooq.tables.ServerLog.Companion.SERVER_LOG
 import com.server.croniot.mqtt.DeviceLogRecord
 import com.server.croniot.testsupport.PostgresTestcontainer
@@ -65,21 +68,29 @@ class LogRetentionServiceIntegrationTest {
             .set(SERVER_LOG.MESSAGE, "m")
             .set(SERVER_LOG.CREATED_AT, daysAgo(days))
             .execute()
+        // sensor_data needs a sensor type; reuse (or create) one for this device.
+        val sensorTypeId = dsl.select(SENSOR_TYPE.ID).from(SENSOR_TYPE).limit(1).fetchOne(SENSOR_TYPE.ID)
+            ?: dsl.insertInto(SENSOR_TYPE)
+                .set(SENSOR_TYPE.UID, 1L)
+                .set(SENSOR_TYPE.NAME, "s")
+                .set(SENSOR_TYPE.DEVICE, deviceId)
+                .returning(SENSOR_TYPE.ID).fetchOne()!!.id!!
+        SensorDataJooqDaoImpl(dsl).insertBatch(deviceId, sensorTypeId, 1, seq, listOf(1.5), daysAgo(days))
     }
 
-    private fun counts() = listOf(DEVICE_LOG, DEVICE_EVENT, SERVER_LOG, INGEST_BATCH).map { dsl.fetchCount(it) }
+    private fun counts() = listOf(DEVICE_LOG, DEVICE_EVENT, SERVER_LOG, INGEST_BATCH, SENSOR_DATA).map { dsl.fetchCount(it) }
 
     @Test
     fun `WHEN rows are older than their table's retention THEN only those are deleted`() {
         val deviceId = seedDevice()
         seedRowsAged(deviceId, seq = 1, days = 1) // recent everywhere
-        seedRowsAged(deviceId, seq = 2, days = 20) // old for logs (14), kept for events/server/ingest
+        seedRowsAged(deviceId, seq = 2, days = 20) // old for logs (14), kept for the rest
         seedRowsAged(deviceId, seq = 3, days = 200) // old everywhere
 
         val deleted = LogRetentionService(dsl, LogRetentionPolicy(), Clock.systemUTC()).runOnce()
 
-        assertEquals(mapOf("device_log" to 2, "device_event" to 1, "server_log" to 1, "ingest_batch" to 1), deleted)
-        assertEquals(listOf(1, 2, 2, 2), counts())
+        assertEquals(mapOf("device_log" to 2, "device_event" to 1, "server_log" to 1, "ingest_batch" to 1, "sensor_data" to 1), deleted)
+        assertEquals(listOf(1, 2, 2, 2, 2), counts())
     }
 
     @Test
@@ -98,9 +109,13 @@ class LogRetentionServiceIntegrationTest {
     @Test
     fun `WHEN environment variables are set THEN they override the defaults, ignoring invalid ones`() {
         val policy = LogRetentionPolicy.fromEnvironment(
-            mapOf("CRONIOT_RETENTION_DEVICE_LOG_DAYS" to "3", "CRONIOT_RETENTION_SERVER_LOG_DAYS" to "nope"),
+            mapOf(
+                "CRONIOT_RETENTION_DEVICE_LOG_DAYS" to "3",
+                "CRONIOT_RETENTION_SERVER_LOG_DAYS" to "nope",
+                "CRONIOT_RETENTION_SENSOR_DATA_DAYS" to "30",
+            ),
         )
 
-        assertEquals(LogRetentionPolicy(deviceLogDays = 3), policy)
+        assertEquals(LogRetentionPolicy(deviceLogDays = 3, sensorDataDays = 30), policy)
     }
 }
