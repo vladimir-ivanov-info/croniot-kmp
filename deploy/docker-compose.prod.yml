@@ -20,6 +20,10 @@ services:
       CRONIOT_DB_PASSWORD: ${POSTGRES_PASSWORD}
       CRONIOT_MQTT_BROKER_URL: tcp://mosquitto:1883
       CRONIOT_MQTT_CLIENT_ID: croniot-server
+      # Usuario del servidor en Mosquitto. Se ignoran con MQTT_AUTH_MODE=open, pero hay que
+      # tenerlos puestos antes de pasar a mixed/enforced (ver deploy/mosquitto/README.md).
+      CRONIOT_MQTT_USERNAME: ${CRONIOT_MQTT_USERNAME:-croniot-server}
+      CRONIOT_MQTT_PASSWORD: ${CRONIOT_MQTT_PASSWORD:-}
       CRONIOT_KEYSTORE_USER: ${CRONIOT_KEYSTORE_USER}
       CRONIOT_KEYSTORE_PASSWORD: ${CRONIOT_KEYSTORE_PASSWORD}
       CRONIOT_JWT_SECRET_CURRENT: ${CRONIOT_JWT_SECRET_CURRENT}
@@ -59,10 +63,16 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    # Autenticación por fases (MQTT_AUTH_MODE en .env): open (por defecto, como antes) ->
+    # mixed (el firmware viejo sigue entrando) -> enforced. Ver deploy/mosquitto/README.md.
+    entrypoint: ["/bin/sh", "/mosquitto/config/entrypoint.sh"]
+    environment:
+      MQTT_AUTH_MODE: ${MQTT_AUTH_MODE:-open}
     ports:
       - "1883:1883"
     volumes:
-      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto:/mosquitto/config:ro
+      - ./mosquitto/auth:/mosquitto/auth
       - mosquitto_data:/mosquitto/data
 
 volumes:

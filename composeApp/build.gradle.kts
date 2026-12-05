@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.jetbrainsCompose)
@@ -40,6 +42,18 @@ android {
         versionName = "1.0-alpha13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Credenciales MQTT de la app (usuario de solo lectura `croniot-app`). Salen del entorno o
+        // de local.properties, no de git. Quedan dentro del APK: por eso el usuario solo puede
+        // leer, nunca publicar (ver decisions/0015 en documentation/).
+        val localProps = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+        }
+        fun mqttProp(name: String, default: String = ""): String =
+            (System.getenv(name) ?: localProps.getProperty(name) ?: default)
+                .replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "MQTT_USERNAME", "\"${mqttProp("CRONIOT_MQTT_APP_USERNAME", "croniot-app")}\"")
+        buildConfigField("String", "MQTT_PASSWORD", "\"${mqttProp("CRONIOT_MQTT_APP_PASSWORD")}\"")
     }
 
     val keystorePath = System.getenv("ANDROID_UPLOAD_KEYSTORE_PATH")

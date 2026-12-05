@@ -6,6 +6,9 @@ import java.util.Properties
 data class Secrets(
     val mqttBrokerUrl: String,
     val mqttClientId: String,
+    // Usuario/contraseña del servidor en Mosquitto. Vacíos = conexión anónima (MQTT_AUTH_MODE=open).
+    val mqttUsername: String? = null,
+    val mqttPassword: String? = null,
     val databaseUrl: String,
     val databaseUser: String,
     val databasePassword: String,
@@ -35,6 +38,8 @@ data class Secrets(
             return Secrets(
                 mqttBrokerUrl = resolve("CRONIOT_MQTT_BROKER_URL"),
                 mqttClientId = resolve("CRONIOT_MQTT_CLIENT_ID"),
+                mqttUsername = resolveOptional("CRONIOT_MQTT_USERNAME"),
+                mqttPassword = resolveOptional("CRONIOT_MQTT_PASSWORD"),
                 databaseUrl = resolve("CRONIOT_DB_URL"),
                 databaseUser = resolve("CRONIOT_DB_USER"),
                 databasePassword = resolve("CRONIOT_DB_PASSWORD"),

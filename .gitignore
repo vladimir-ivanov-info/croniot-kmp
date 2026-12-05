@@ -83,3 +83,6 @@ Modelfile
 
 # Local-only scripts
 server/scripts/
+
+# Contraseñas de Mosquitto (hashes) y variables locales del broker
+deploy/mosquitto/auth/

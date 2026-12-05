@@ -9,7 +9,11 @@ class MqttHandler(
     private val mqttDataProcessor: MqttDataProcessor,
     private val topic: String,
     private val scope: CoroutineScope,
-    private val socketFactory: SocketFactory? = null
+    private val socketFactory: SocketFactory? = null,
+    // Credenciales del broker (Mosquitto con MQTT_AUTH_MODE=mixed/enforced). Sin ellas la
+    // conexión es anónima.
+    private val userName: String? = null,
+    private val password: String? = null,
 ) {
 
     companion object {
@@ -22,6 +26,10 @@ class MqttHandler(
         options.isAutomaticReconnect = true
         socketFactory?.let {
             options.socketFactory = it
+        }
+        if (!userName.isNullOrBlank() && !password.isNullOrBlank()) {
+            options.userName = userName
+            options.password = password.toCharArray()
         }
 
         mqttClient.connect(options)
