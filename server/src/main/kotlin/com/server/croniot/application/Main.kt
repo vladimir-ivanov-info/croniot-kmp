@@ -218,6 +218,7 @@ fun main() {
     try {
         MqttController.start()
         DI.appComponent.sensorDataController().start()
+        DI.appComponent.sensorDataController().startInterestListener()
 
         val keystorePassword = Global.secrets.keystorePassword
 

@@ -6,6 +6,7 @@ import com.server.croniot.application.ApplicationScope
 import com.server.croniot.mqtt.BinaryMqttSubscriber
 import com.server.croniot.mqtt.MqttController
 import com.server.croniot.mqtt.MqttDataProcessorSensor
+import com.server.croniot.mqtt.SensorInterestRegistry
 import com.server.croniot.services.DeviceService
 import croniot.messages.MessageSensorData
 import croniot.models.dto.SensorDataDto
@@ -17,6 +18,7 @@ import java.time.ZonedDateTime
 class SensorsDataController(
     private val deviceService: DeviceService,
     private val applicationScope: ApplicationScope,
+    private val interest: SensorInterestRegistry,
 ) {
 
     // One wildcard subscription instead of one client per device: a device registered after
@@ -36,6 +38,24 @@ class SensorsDataController(
         }
     }
 
+    // Apps announce which device they are watching with a heartbeat (ADR 0014). Separate
+    // client from the sensor one so a problem on either does not affect the other.
+    fun startInterestListener() {
+        val client = MqttClient(
+            Global.secrets.mqttBrokerUrl,
+            Global.secrets.mqttClientId + Global.generateUniqueString(8),
+            MemoryPersistence()
+        )
+        // The registry starts "disconnected" (= forward everything) and only trusts itself once
+        // the subscription is really up.
+        BinaryMqttSubscriber(
+            client, SensorInterestRegistry.TOPIC_FILTER, qos = 0, scope = applicationScope,
+            onConnectionChange = { up -> if (up) interest.onConnected() else interest.onDisconnected() },
+        ) { topic, _ ->
+            SensorInterestRegistry.deviceUuidFromTopic(topic)?.let(interest::touch)
+        }
+    }
+
     fun processSensorData(deviceUuid: String, messageSensorData: MessageSensorData) {
         val sensorDataDto = SensorDataDto(
             deviceUuid,
@@ -43,6 +63,10 @@ class SensorsDataController(
             messageSensorData.value,
             ZonedDateTime.now()
         )
+
+        // Readings are stored through the sensor_batch stream; this is only the live
+        // re-publish, pointless when no app is watching the device.
+        if (!interest.isWanted(deviceUuid)) return
 
         val device = deviceService.getLazy(deviceUuid)
         device?.let {

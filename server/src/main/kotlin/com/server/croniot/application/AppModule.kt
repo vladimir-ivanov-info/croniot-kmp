@@ -56,6 +56,7 @@ import com.server.croniot.data.repositories.SensorTypeRepository
 import com.server.croniot.data.repositories.TaskRepository
 import com.server.croniot.data.repositories.TaskTypeRepository
 import com.server.croniot.http.SensorsDataController
+import com.server.croniot.mqtt.SensorInterestRegistry
 import com.server.croniot.livelog.LiveLogBus
 import com.server.croniot.ota.MqttOtaRequestPublisher
 import com.server.croniot.ota.OtaRequestPublisher
@@ -172,9 +173,14 @@ class AppModule {
     fun provideSensorsDataController(
         deviceService: DeviceService,
         applicationScope: ApplicationScope,
+        interest: SensorInterestRegistry,
     ): SensorsDataController {
-        return SensorsDataController(deviceService, applicationScope)
+        return SensorsDataController(deviceService, applicationScope, interest)
     }
+
+    @Provides
+    @Singleton
+    fun provideSensorInterestRegistry(): SensorInterestRegistry = SensorInterestRegistry()
 
     // --- DAOs ---
 

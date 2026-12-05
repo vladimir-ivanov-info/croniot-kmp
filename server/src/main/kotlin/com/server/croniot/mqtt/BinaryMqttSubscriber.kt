@@ -27,6 +27,7 @@ class BinaryMqttSubscriber(
     private val topicFilter: String,
     private val qos: Int,
     private val scope: CoroutineScope,
+    private val onConnectionChange: (connected: Boolean) -> Unit = {},
     private val onMessage: suspend (topic: String, payload: ByteArray) -> Unit,
 ) {
     init {
@@ -35,12 +36,14 @@ class BinaryMqttSubscriber(
 
         mqttClient.setCallback(object : MqttCallbackExtended {
             override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+                onConnectionChange(true)
                 if (reconnect) {
                     runCatching { mqttClient.subscribe(topicFilter, qos) }
                 }
             }
 
             override fun connectionLost(cause: Throwable?) {
+                onConnectionChange(false)
                 println("[BinaryMqttSubscriber] connectionLost topic=$topicFilter cause=${cause?.message}")
             }
 
