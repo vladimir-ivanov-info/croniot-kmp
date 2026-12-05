@@ -50,6 +50,17 @@ class TaskDaoJooqImpl @Inject constructor(
         return -1
     }
 
+    override fun getId(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Long? =
+        dsl
+            .select(TASK.ID)
+            .from(TASK)
+            .join(TASK_TYPE).on(TASK.TASK_TYPE.eq(TASK_TYPE.ID))
+            .join(DEVICE).on(TASK_TYPE.DEVICE.eq(DEVICE.ID))
+            .where(DEVICE.UUID.eq(deviceUuid))
+            .and(TASK_TYPE.UID.eq(taskTypeUid))
+            .and(TASK.UID.eq(taskUid))
+            .fetchOne(TASK.ID)
+
     override fun get(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Task? {
         return dsl.transactionResult { cfg ->
             val tx = using(cfg)

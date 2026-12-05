@@ -41,6 +41,16 @@ class FakeTaskDao : TaskDao {
     override fun get(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Task? =
         byDeviceUuid[deviceUuid]?.firstOrNull { it.taskTypeUid == taskTypeUid && it.uid == taskUid }
 
+    /**
+     * Database id of a seeded task: its 1-based position among the device's tasks, which is
+     * deliberately different from its uid so tests catch a uid or task-type id used by mistake.
+     */
+    override fun getId(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Long? {
+        val tasks = byDeviceUuid[deviceUuid] ?: return null
+        val index = tasks.indexOfFirst { it.taskTypeUid == taskTypeUid && it.uid == taskUid }
+        return if (index >= 0) index + 1000L else null
+    }
+
     override fun getAll(deviceUuid: String): List<Task> = byDeviceUuid[deviceUuid] ?: emptyList()
 
     override fun getAllStateInfoHistory(

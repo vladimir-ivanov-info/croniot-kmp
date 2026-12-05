@@ -20,6 +20,9 @@ class TaskRepository @Inject constructor(
         taskStateInfoDao.insert(taskStateInfo, taskId)
     }
 
+    fun getId(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Long? =
+        taskDao.getId(deviceUuid, taskTypeUid, taskUid)
+
     fun create(taskTypeId: Long, taskTypeUid: Long): Task? {
         return taskDao.create(taskTypeId, taskTypeUid)
     }

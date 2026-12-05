@@ -35,6 +35,16 @@ class TaskRepositoryTest {
     }
 
     @Test
+    fun `WHEN the task is known THEN getId returns its database id, otherwise null`() {
+        val task = Task(uid = 1L, parametersValues = emptyMap(), taskTypeUid = 10L)
+        taskDao.seed("device-uuid", task)
+
+        assertEquals(1000L, repository.getId("device-uuid", taskTypeUid = 10L, taskUid = 1L))
+        assertNull(repository.getId("device-uuid", taskTypeUid = 10L, taskUid = 999L))
+        assertNull(repository.getId("missing-device", taskTypeUid = 10L, taskUid = 1L))
+    }
+
+    @Test
     fun `WHEN createTaskState is called THEN it inserts the state info against the given task id`() {
         val stateInfo = TaskStateInfo(
             taskUid = 1L,
