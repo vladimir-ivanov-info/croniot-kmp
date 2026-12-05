@@ -5,6 +5,7 @@ import android.os.StrictMode
 import com.croniot.android.BuildConfig
 import com.croniot.android.core.di.MainDIModule
 import com.croniot.android.features.registeraccount.di.RegisterAccountModule
+import com.croniot.client.core.config.MqttAuth
 import com.croniot.client.data.di.NetworkModule
 import com.croniot.client.data.di.dataModule
 import com.croniot.client.domain.di.domainDiModule
@@ -25,6 +26,8 @@ class MyApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        MqttAuth.configure(BuildConfig.MQTT_USERNAME, BuildConfig.MQTT_PASSWORD)
 
         if (BuildConfig.DEBUG) {
             enableStrictMode()

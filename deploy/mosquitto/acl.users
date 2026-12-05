@@ -1,0 +1,37 @@
+# ACL de Mosquitto para los usuarios autenticados (modos `mixed` y `enforced`).
+# Sin ninguna regla que case, el acceso se DENIEGA. Las contraseñas no están aquí: viven en
+# auth/passwd (ignorado por git), que gestiona mqtt-users.sh.
+#
+# Mapa de temas (ver documentation/server.md y iot.md):
+#   dispositivo -> servidor : /<uuid>/sensor_data, /iot_to_server/{logs,events,sensor_batch,status,
+#                             task_progress_update}/<uuid>      (status también es el LWT)
+#   servidor -> dispositivo : /server/<uuid>/{ack,log_config,ota,task_type/N,task_state_info_sync/N}
+#   servidor -> app         : /server_to_app/<uuid>/sensor_data, /server_to_devices/<uuid>/...,
+#                             /<uuid>/newTasks, /server/feature_flags/<flag>
+#   app -> broker           : nada (la app solo se suscribe)
+
+# --- Servidor: lee todo lo que suben los dispositivos y publica órdenes y datos para la app ---
+user croniot-server
+topic read /+/sensor_data
+topic read /iot_to_server/#
+topic write /server/#
+topic write /server_to_app/#
+topic write /server_to_devices/#
+topic write /+/newTasks
+
+# --- App Android: solo lectura de lo que el servidor le reenvía ---
+# Limitación conocida: es un usuario compartido, así que cualquier copia de la app puede leer los
+# temas de cualquier dispositivo. La separación por cuenta de usuario queda para una fase posterior
+# (ADR 0015).
+user croniot-app
+topic read /server_to_app/#
+topic read /server_to_devices/#
+topic read /server/feature_flags/+
+topic read /+/newTasks
+
+# --- Dispositivos: usuario = UUID del dispositivo, contraseña = su device_token ---
+# %u es el usuario con el que se conectó. Un dispositivo solo escribe en sus propios temas y solo
+# lee sus propias órdenes. Un UUID robado no da acceso a los datos de los demás.
+pattern write /%u/sensor_data
+pattern write /iot_to_server/+/%u
+pattern read /server/%u/#

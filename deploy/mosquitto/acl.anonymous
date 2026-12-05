@@ -1,0 +1,5 @@
+# Solo para MQTT_AUTH_MODE=mixed: acceso total para los clientes SIN usuario (firmware antiguo).
+# Las reglas anteriores a la primera línea `user` valen para clientes anónimos. En `enforced` este
+# fichero no se carga.
+topic readwrite #
+

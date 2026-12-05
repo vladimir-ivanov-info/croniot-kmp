@@ -5,7 +5,6 @@ import kotlinx.coroutines.launch
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended
 import org.eclipse.paho.client.mqttv3.MqttClient
-import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttMessage
 
 // Binary-safe counterpart to the shared MqttHandler
@@ -30,7 +29,7 @@ class BinaryMqttSubscriber(
     private val onMessage: suspend (topic: String, payload: ByteArray) -> Unit,
 ) {
     init {
-        val options = MqttConnectOptions().apply { isAutomaticReconnect = true }
+        val options = MqttConnection.options(automaticReconnect = true)
         mqttClient.connect(options)
 
         mqttClient.setCallback(object : MqttCallbackExtended {

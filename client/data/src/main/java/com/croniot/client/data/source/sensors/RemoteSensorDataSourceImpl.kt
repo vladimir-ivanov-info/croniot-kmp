@@ -2,6 +2,7 @@ package com.croniot.client.data.source.sensors
 
 import MqttHandler
 import Outcome
+import com.croniot.client.core.config.MqttAuth
 import com.croniot.client.core.config.ServerConfig
 import com.croniot.client.data.source.remote.http.HostHolder
 import com.croniot.client.domain.models.ConnectionError
@@ -45,7 +46,9 @@ class RemoteSensorDataSourceImpl(
                 }),
                 topic = topic,
                 scope = appScope,
-                socketFactory = TaggingSocketFactory()
+                socketFactory = TaggingSocketFactory(),
+                userName = MqttAuth.userName,
+                password = MqttAuth.password,
             )
             handlersByDevice[deviceUuid] = handler
             Outcome.Ok(sensorDataFlow.asSharedFlow())

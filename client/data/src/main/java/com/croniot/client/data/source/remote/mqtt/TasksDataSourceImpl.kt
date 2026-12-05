@@ -2,6 +2,7 @@ package com.croniot.client.data.source.remote.mqtt
 
 import MqttHandler
 import Outcome
+import com.croniot.client.core.config.MqttAuth
 import com.croniot.client.core.config.ServerConfig
 import com.croniot.client.data.mappers.toModel
 import com.croniot.client.data.source.remote.http.HostHolder
@@ -63,6 +64,8 @@ class TasksDataSourceImpl(
             topic = topic,
             scope = appScope,
             socketFactory = TaggingSocketFactory(),
+            userName = MqttAuth.userName,
+            password = MqttAuth.password,
         )
         newTaskHandlers[deviceUuid] = handler
     }
@@ -85,6 +88,8 @@ class TasksDataSourceImpl(
             topic = topic,
             scope = appScope,
             socketFactory = TaggingSocketFactory(),
+            userName = MqttAuth.userName,
+            password = MqttAuth.password,
         )
         progressHandlers[deviceUuid] = handler
     }
