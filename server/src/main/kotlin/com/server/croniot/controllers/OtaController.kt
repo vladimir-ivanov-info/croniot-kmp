@@ -25,6 +25,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondText
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 
@@ -95,11 +96,22 @@ class OtaController @Inject constructor(
     suspend fun downloadFirmware(call: ApplicationCall) {
         val releaseId = call.parameters["id"]?.toLongOrNull()
             ?: throw DomainException(DomainError.Validation("id", "Invalid firmware id"))
-        val image = otaService.imageForDevice(
+        val download = otaService.downloadForDevice(
             deviceUuid = call.request.headers[HEADER_DEVICE_UUID],
             deviceToken = call.request.headers[HEADER_DEVICE_TOKEN],
             releaseId = releaseId,
+            accelerated = call.request.headers[HEADER_ACCEL_SUPPORTED] == "1",
         )
+        val image = when (download) {
+            is OtaService.Download.Accelerated -> {
+                // Authorization is done: nginx takes over the transfer (Range included) and
+                // Ktor's connection is free again. The body is ignored by nginx.
+                call.response.header(HEADER_ACCEL_REDIRECT, download.internalPath)
+                call.respondText("", ContentType.Application.OctetStream)
+                return
+            }
+            is OtaService.Download.Bytes -> download.image
+        }
         val total = image.size.toLong()
         call.response.header(HttpHeaders.AcceptRanges, "bytes")
         when (val parsed = ByteRange.parse(call.request.headers[HttpHeaders.Range], total)) {
@@ -163,5 +175,8 @@ class OtaController @Inject constructor(
     companion object {
         const val HEADER_DEVICE_UUID = "X-Device-Uuid"
         const val HEADER_DEVICE_TOKEN = "X-Device-Token"
+        // Set by nginx on the requests it proxies (and overwritten there, so a client cannot choose).
+        const val HEADER_ACCEL_SUPPORTED = "X-Accel-Supported"
+        const val HEADER_ACCEL_REDIRECT = "X-Accel-Redirect"
     }
 }

@@ -29,7 +29,9 @@ class OtaServiceTest {
     private val firmwareRepository: FirmwareRepository = mockk(relaxUnitFun = true)
     private val deviceRepository: DeviceRepository = mockk()
     private val deviceTokenRepository: DeviceTokenRepository = mockk()
-    private val service = OtaService(firmwareRepository, deviceRepository, deviceTokenRepository)
+    private val filesDir = java.nio.file.Files.createTempDirectory("fw-test").toFile()
+    private val firmwareFiles = FirmwareFiles(filesDir, downloadPort = 8091)
+    private val service = OtaService(firmwareRepository, deviceRepository, deviceTokenRepository, firmwareFiles)
 
     init {
         // A device that hasn't reported its firmware and has no update open.
@@ -252,5 +254,77 @@ class OtaServiceTest {
         val error = assertThrows<DomainException> { service.imageForDevice("dev", "tok", 13L) }
         assertTrue(error.error is DomainError.NotFound)
         verify(exactly = 0) { firmwareRepository.getImage(any()) }
+    }
+
+    private fun offered(image: ByteArray): FirmwareRelease {
+        every { deviceTokenRepository.isTokenCorrect("dev", "tok") } returns true
+        every { deviceRepository.getId("dev") } returns 7L
+        every { firmwareRepository.getRequest(7L) } returns DeviceOtaRequest(7L, 12L, "r", OffsetDateTime.now())
+        every { firmwareRepository.getImage(12L) } returns image
+        return release.copy(sizeBytes = image.size.toLong(), sha256 = FirmwareFilesTest.sha256(image)).also {
+            every { firmwareRepository.getRelease(12L) } returns it
+        }
+    }
+
+    @Test
+    fun `WHEN the request comes through nginx and the file is only in the database THEN it is copied to disk and nginx serves it`() {
+        val image = FirmwareImages.fake()
+        offered(image)
+
+        val download = service.downloadForDevice("dev", "tok", 12L, accelerated = true)
+
+        assertEquals("/protected-firmware/12.bin", (download as OtaService.Download.Accelerated).internalPath)
+        assertArrayEquals(image, java.io.File(filesDir, "12.bin").readBytes())
+    }
+
+    @Test
+    fun `WHEN the request does not come through nginx THEN Ktor serves the bytes as before`() {
+        val image = FirmwareImages.fake()
+        offered(image)
+
+        val download = service.downloadForDevice("dev", "tok", 12L, accelerated = false)
+
+        assertArrayEquals(image, (download as OtaService.Download.Bytes).image)
+    }
+
+    @Test
+    fun `WHEN the stored image does not match the release hash THEN nothing is cached and Ktor serves it`() {
+        val image = FirmwareImages.fake()
+        offered(image)
+        every { firmwareRepository.getRelease(12L) } returns release.copy(sizeBytes = image.size.toLong())
+
+        val download = service.downloadForDevice("dev", "tok", 12L, accelerated = true)
+
+        assertTrue(download is OtaService.Download.Bytes)
+        assertTrue(!java.io.File(filesDir, "12.bin").exists())
+    }
+
+    @Test
+    fun `WHEN the credentials are wrong THEN there is no redirect either`() {
+        every { deviceTokenRepository.isTokenCorrect("dev", "bad") } returns false
+        assertTrue(assertThrows<DomainException> {
+            service.downloadForDevice("dev", "bad", 12L, accelerated = true)
+        }.error is DomainError.Unauthorized)
+    }
+
+    @Test
+    fun `WHEN a release is uploaded THEN the image is also written to disk`() {
+        val image = FirmwareImages.fake(version = "1.2.0")
+        val stored = release.copy(sizeBytes = image.size.toLong(), sha256 = FirmwareFilesTest.sha256(image))
+        every { firmwareRepository.insertRelease(any(), image) } returns 12L
+        every { firmwareRepository.getRelease(12L) } returns stored
+
+        service.upload(image)
+
+        assertArrayEquals(image, java.io.File(filesDir, "12.bin").readBytes())
+    }
+
+    @Test
+    fun `WHEN nginx delivery is configured THEN the manifest tells the device which port to use`() {
+        every { deviceRepository.getId("dev") } returns 7L
+        every { firmwareRepository.getRequest(7L) } returns DeviceOtaRequest(7L, 12L, "r", OffsetDateTime.now())
+        every { firmwareRepository.getRelease(12L) } returns release
+
+        assertEquals(8091, service.currentRequest("dev")!!.port)
     }
 }

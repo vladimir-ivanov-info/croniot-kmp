@@ -174,7 +174,7 @@ class OtaRoutesTest {
     @Test
     fun `WHEN the device downloads its release THEN it gets the whole image`() = testApplication {
         application { testModule() }
-        every { service.imageForDevice("dev", "tok", 12L) } returns image
+        every { service.downloadForDevice("dev", "tok", 12L, false) } returns OtaService.Download.Bytes(image)
 
         val response = client.get("/api/iot/firmware/12") {
             header("X-Device-Uuid", "dev")
@@ -189,7 +189,7 @@ class OtaRoutesTest {
     @Test
     fun `WHEN the device resumes a download THEN it gets the rest of the image`() = testApplication {
         application { testModule() }
-        every { service.imageForDevice("dev", "tok", 12L) } returns image
+        every { service.downloadForDevice("dev", "tok", 12L, false) } returns OtaService.Download.Bytes(image)
 
         val response = client.get("/api/iot/firmware/12") {
             header("X-Device-Uuid", "dev")
@@ -205,7 +205,7 @@ class OtaRoutesTest {
     @Test
     fun `WHEN the device credentials are wrong THEN the download is refused`() = testApplication {
         application { testModule() }
-        every { service.imageForDevice("dev", "bad", 12L) } throws
+        every { service.downloadForDevice("dev", "bad", 12L, false) } throws
             com.server.croniot.application.DomainException(
                 croniot.models.errors.DomainError.Unauthorized("Invalid device credentials")
             )
@@ -216,6 +216,41 @@ class OtaRoutesTest {
         }
 
         assertEquals(HttpStatusCode.Unauthorized, response.status)
-        verify { service.imageForDevice("dev", "bad", 12L) }
+        verify { service.downloadForDevice("dev", "bad", 12L, false) }
+    }
+
+    @Test
+    fun `WHEN the request comes through nginx THEN Ktor only authorizes and hands the file to nginx`() = testApplication {
+        application { testModule() }
+        every { service.downloadForDevice("dev", "tok", 12L, true) } returns
+            OtaService.Download.Accelerated("/protected-firmware/12.bin")
+
+        val response = client.get("/api/iot/firmware/12") {
+            header("X-Device-Uuid", "dev")
+            header("X-Device-Token", "tok")
+            header("X-Accel-Supported", "1")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("/protected-firmware/12.bin", response.headers["X-Accel-Redirect"])
+        assertEquals(0, response.readRawBytes().size)
+    }
+
+    @Test
+    fun `WHEN the credentials are wrong THEN nginx gets a refusal and no redirect`() = testApplication {
+        application { testModule() }
+        every { service.downloadForDevice("dev", "bad", 12L, true) } throws
+            com.server.croniot.application.DomainException(
+                croniot.models.errors.DomainError.Unauthorized("Invalid device credentials")
+            )
+
+        val response = client.get("/api/iot/firmware/12") {
+            header("X-Device-Uuid", "dev")
+            header("X-Device-Token", "bad")
+            header("X-Accel-Supported", "1")
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+        assertEquals(null, response.headers["X-Accel-Redirect"])
     }
 }
