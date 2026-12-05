@@ -12,6 +12,7 @@ on:
       - '*.gradle.kts'
       - 'gradle.properties'
       - 'deploy/**'
+      - 'admin-ui/**'
       - '.github/workflows/server-deploy.yml'
   workflow_dispatch:
 
@@ -25,6 +26,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}/server
+  IMAGE_UI: ghcr.io/${{ github.repository }}/admin-ui
   DEPLOY_DIR: /opt/croniot
 
 jobs:
@@ -61,6 +63,15 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
+
+      - name: Build and push admin-ui image
+        uses: docker/build-push-action@v6
+        with:
+          context: admin-ui
+          push: true
+          tags: |
+            ${{ env.IMAGE_UI }}:${{ github.sha }}
+            ${{ env.IMAGE_UI }}:latest
 
       - name: Configure SSH
         run: |
@@ -103,7 +114,7 @@ jobs:
           }
 
           set_tag "$NEW_TAG"
-          docker compose pull server
+          docker compose pull server admin-ui
           docker compose up -d
 
           # Espera a que el healthcheck del servidor pase (máx ~3 min)
