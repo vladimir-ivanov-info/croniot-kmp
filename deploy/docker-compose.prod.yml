@@ -28,12 +28,19 @@ services:
       # local del proceso (la leen los dispositivos) y los logs salen en esa hora. Las columnas
       # de fecha son TIMESTAMPTZ, así que los datos guardados no cambian.
       TZ: Europe/Madrid
+      # Descargas OTA por nginx (ver servicio `ota`). FIRMWARE_DIR: copia en disco de cada imagen
+      # (la BD sigue siendo la fuente de verdad; se rellena al subir y al primer uso de las ya
+      # guardadas). OTA_DOWNLOAD_PORT: puerto que se indica a los dispositivos en el manifiesto;
+      # vacío = siguen descargando de Ktor por su puerto de siempre (modo seguro, por defecto).
+      CRONIOT_FIRMWARE_DIR: /app/firmware
+      CRONIOT_OTA_DOWNLOAD_PORT: ${OTA_DOWNLOAD_PORT:-}
     ports:
       - "8090:8090"
       - "8443:8443"
     volumes:
       - ./croniot-keystore.p12:/app/croniot-keystore.p12:ro
       - server_logs:/app/logs
+      - firmware_data:/app/firmware
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8090/metrics || exit 1"]
       interval: 10s
@@ -65,7 +72,26 @@ services:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto_data:/mosquitto/data
 
+  # Sirve las imágenes OTA a los dispositivos sin ocupar un hilo/conexión de Ktor durante los ~17 s
+  # de cada descarga. Solo atiende /api/iot/firmware/{id}; ver deploy/nginx/ota.conf.
+  # Firewall: abrir 8091/tcp antes de poner OTA_DOWNLOAD_PORT=8091 en .env.
+  ota:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    volumes:
+      - ./nginx/ota.conf:/etc/nginx/conf.d/default.conf:ro
+      - firmware_data:/srv/firmware:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8091/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
 volumes:
   postgres_data:
   server_logs:
   mosquitto_data:
+  firmware_data:

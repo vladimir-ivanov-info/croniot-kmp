@@ -12,6 +12,9 @@ data class OtaManifestDto(
     val path: String,
     val size: Long,
     val sha256: String,
+    // Port on the server address where the device downloads the image; the device reads it as
+    // optional (0/absent = its configured HTTP port).
+    val port: Int? = null,
 )
 
 @Serializable
