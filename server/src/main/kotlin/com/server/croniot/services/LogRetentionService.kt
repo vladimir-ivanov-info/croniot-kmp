@@ -4,6 +4,7 @@ import com.server.croniot.application.ApplicationScope
 import com.server.croniot.jooq.tables.DeviceEvent.Companion.DEVICE_EVENT
 import com.server.croniot.jooq.tables.DeviceLog.Companion.DEVICE_LOG
 import com.server.croniot.jooq.tables.IngestBatch.Companion.INGEST_BATCH
+import com.server.croniot.jooq.tables.SensorData.Companion.SENSOR_DATA
 import com.server.croniot.jooq.tables.ServerLog.Companion.SERVER_LOG
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.delay
@@ -20,14 +21,15 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
-// How long each log table keeps rows. Defaults follow the observability
-// plan (logs 14 days, events 180); each can be overridden with an
+// How long each log table (and sensor_data) keeps rows. Defaults follow the
+// observability plan (logs 14 days, events 180); sensor readings 90 days; each can be overridden with an
 // environment variable, e.g. CRONIOT_RETENTION_DEVICE_LOG_DAYS=30.
 data class LogRetentionPolicy(
     val deviceLogDays: Long = 14,
     val deviceEventDays: Long = 180,
     val serverLogDays: Long = 30,
     val ingestBatchDays: Long = 90,
+    val sensorDataDays: Long = 90,
 ) {
     companion object {
         fun fromEnvironment(env: Map<String, String> = System.getenv()): LogRetentionPolicy {
@@ -38,6 +40,7 @@ data class LogRetentionPolicy(
                 deviceEventDays = days("CRONIOT_RETENTION_DEVICE_EVENT_DAYS", defaults.deviceEventDays),
                 serverLogDays = days("CRONIOT_RETENTION_SERVER_LOG_DAYS", defaults.serverLogDays),
                 ingestBatchDays = days("CRONIOT_RETENTION_INGEST_BATCH_DAYS", defaults.ingestBatchDays),
+                sensorDataDays = days("CRONIOT_RETENTION_SENSOR_DATA_DAYS", defaults.sensorDataDays),
             )
         }
     }
@@ -73,6 +76,7 @@ class LogRetentionService(
             "device_event" to purge(DEVICE_EVENT, DEVICE_EVENT.ID, DEVICE_EVENT.RECEIVED_AT, policy.deviceEventDays),
             "server_log" to purge(SERVER_LOG, SERVER_LOG.ID, SERVER_LOG.CREATED_AT, policy.serverLogDays),
             "ingest_batch" to purge(INGEST_BATCH, INGEST_BATCH.ID, INGEST_BATCH.RECEIVED_AT, policy.ingestBatchDays),
+            "sensor_data" to purge(SENSOR_DATA, SENSOR_DATA.ID, SENSOR_DATA.DATE_TIME, policy.sensorDataDays),
         )
         logger.info { "Log retention: deleted ${deleted.entries.joinToString { "${it.value} ${it.key}" }} ($policy)" }
         return deleted
