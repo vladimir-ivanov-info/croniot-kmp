@@ -2,6 +2,7 @@ package com.croniot.client.data.repositories
 
 import MqttHandler
 import Outcome
+import com.croniot.client.core.config.MqttAuth
 import com.croniot.client.core.config.ServerConfig
 import com.croniot.client.core.util.StringUtil.generateUniqueString
 import com.croniot.client.data.source.local.FeatureFlagLocalDatasource
@@ -84,6 +85,8 @@ class FeatureFlagRepositoryImpl(
                 topic = MqttTopics.FEATURE_FLAG_UPDATES_WILDCARD,
                 scope = appScope,
                 socketFactory = TaggingSocketFactory(),
+                userName = MqttAuth.userName,
+                password = MqttAuth.password,
             )
         }
     }

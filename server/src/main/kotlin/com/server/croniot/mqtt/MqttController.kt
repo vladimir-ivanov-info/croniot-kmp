@@ -83,7 +83,7 @@ object MqttController {
                     while (!deviceMqttClient.isConnected) {
                         try {
                             logger.info { "Attempting MQTT reconnection..." }
-                            deviceMqttClient.connect()
+                            deviceMqttClient.connect(MqttConnection.options())
                             logger.info { "MQTT reconnected to broker" }
                         } catch (e: MqttException) {
                             logger.warn { "MQTT reconnection failed: ${e.message}. Retrying in 5s..." }
@@ -98,7 +98,7 @@ object MqttController {
             override fun deliveryComplete(token: IMqttDeliveryToken?) {}
         })
 
-        deviceMqttClient.connect()
+        deviceMqttClient.connect(MqttConnection.options())
 
         initTaskProgressController()
         initDeviceLogController()

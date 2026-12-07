@@ -78,9 +78,11 @@ jobs:
 
       - name: Sync compose files
         run: |
-          ssh vps "mkdir -p $DEPLOY_DIR/mosquitto"
+          ssh vps "mkdir -p $DEPLOY_DIR/mosquitto/auth"
           scp deploy/docker-compose.prod.yml vps:$DEPLOY_DIR/docker-compose.yml
-          scp deploy/mosquitto/mosquitto.conf vps:$DEPLOY_DIR/mosquitto/mosquitto.conf
+          scp deploy/mosquitto/mosquitto.conf deploy/mosquitto/entrypoint.sh \
+              deploy/mosquitto/acl.users deploy/mosquitto/acl.anonymous \
+              deploy/mosquitto/mqtt-users.sh vps:$DEPLOY_DIR/mosquitto/
 
       - name: Deploy and verify (rollback on failure)
         env:
