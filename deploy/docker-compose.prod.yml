@@ -41,6 +41,18 @@ services:
       retries: 12
       start_period: 30s
 
+  admin-ui:
+    image: ghcr.io/${GHCR_REPO}/admin-ui:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "443:443"
+    volumes:
+      # Certificado y clave en PEM (misma pareja que el .p12 del servidor), solo en el VPS
+      - ./tls/cert.pem:/etc/nginx/tls/cert.pem:ro
+      - ./tls/key.pem:/etc/nginx/tls/key.pem:ro
+
   db:
     image: postgres:16
     restart: unless-stopped
