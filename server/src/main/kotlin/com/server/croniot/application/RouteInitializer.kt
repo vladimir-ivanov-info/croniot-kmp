@@ -31,6 +31,7 @@ class RouteInitializer @Inject constructor(
     private val adminDirectoryController: AdminDirectoryController,
     private val adminServerLogLevelController: AdminServerLogLevelController,
     private val otaController: OtaController,
+    private val healthController: HealthController,
 ) {
     fun setupRoutes(application: Application) {
         val prometheusRegistry = application.attributes.getOrNull(PROMETHEUS_REGISTRY_KEY)
@@ -40,6 +41,9 @@ class RouteInitializer @Inject constructor(
                     call.respondText(prometheusRegistry.scrape(), ContentType.parse("text/plain; version=0.0.4"))
                 }
             }
+
+            // Public liveness + database check for Docker and external monitors (no details).
+            get("/health") { healthController.health(call) }
 
             post("/dateTime") {
                 val currentDateTime = LocalDateTime.now()

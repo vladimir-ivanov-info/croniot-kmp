@@ -13,7 +13,7 @@ services:
       db:
         condition: service_healthy
       mosquitto:
-        condition: service_started
+        condition: service_healthy
     environment:
       CRONIOT_DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
       CRONIOT_DB_USER: ${POSTGRES_USER}
@@ -35,7 +35,9 @@ services:
       - ./croniot-keystore.p12:/app/croniot-keystore.p12:ro
       - server_logs:/app/logs
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8090/metrics || exit 1"]
+      # /health (público, sin datos): responde 200 si el proceso vive y la BD contesta.
+      # /metrics no sirve de sonda: no toca la BD y expone métricas internas.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8090/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -64,6 +66,14 @@ services:
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto_data:/mosquitto/data
+    # Comprueba solo que el puerto acepta conexiones TCP (sin cliente MQTT): no depende de
+    # usuarios ni ACL, así que sigue valiendo cuando se active la autenticación.
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   postgres_data:

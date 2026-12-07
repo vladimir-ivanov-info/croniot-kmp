@@ -10,6 +10,7 @@ import com.server.croniot.controllers.DeviceLogConfigController
 import com.server.croniot.controllers.DeviceLogController
 import com.server.croniot.controllers.FeatureFlagController
 import com.server.croniot.controllers.LoginController
+import com.server.croniot.controllers.HealthController
 import com.server.croniot.controllers.OtaController
 import com.server.croniot.controllers.SensorTypeController
 import com.server.croniot.controllers.TaskController
@@ -55,6 +56,7 @@ interface AppComponent {
     fun adminDirectoryController(): AdminDirectoryController
     fun adminServerLogLevelController(): AdminServerLogLevelController
     fun otaController(): OtaController
+    fun healthController(): HealthController
     fun deviceLogService(): DeviceLogService
     fun sensorBatchService(): SensorBatchService
     fun deviceStatusService(): DeviceStatusService
