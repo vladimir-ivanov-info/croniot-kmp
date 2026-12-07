@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The encrypted token store (croniot_auth_tokens) is useless without the
+  The encrypted stores (croniot_auth_tokens, croniot_ble_credentials) are useless without the
   Keystore master key that encrypted it, and that key never leaves the device.
   If the file were restored onto a fresh install it could not be decrypted
   (AEADBadTagException), so keep it out of cloud backup and device transfer.
@@ -8,8 +8,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="croniot_auth_tokens.xml" />
+        <exclude domain="sharedpref" path="croniot_ble_credentials.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="croniot_auth_tokens.xml" />
+        <exclude domain="sharedpref" path="croniot_ble_credentials.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -2,8 +2,7 @@ package com.croniot.client.data.source.local.ble
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.croniot.client.data.source.local.SecurePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -11,17 +10,7 @@ class EncryptedBleCredentialStore(
     context: Context,
 ) : BleCredentialStore {
 
-    private val masterKey: MasterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
-
-    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
-        context,
-        FILE_NAME,
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+    private val prefs: SharedPreferences = SecurePreferences.open(context, FILE_NAME)
 
     override suspend fun save(deviceUuid: String, username: String, password: String) {
         withContext(Dispatchers.IO) {
