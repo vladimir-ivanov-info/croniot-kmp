@@ -21,6 +21,7 @@ class OtaService @Inject constructor(
     private val firmwareRepository: FirmwareRepository,
     private val deviceRepository: DeviceRepository,
     private val deviceTokenRepository: DeviceTokenRepository,
+    private val firmwareFiles: FirmwareFiles = FirmwareFiles(dir = null),
 ) {
 
     data class Upload(val release: FirmwareRelease, val created: Boolean)
@@ -33,7 +34,11 @@ class OtaService @Inject constructor(
         val info = FirmwareImage.inspect(image)
             ?: throw DomainException(DomainError.Validation("image", "Not an ESP-IDF app image"))
         val id = firmwareRepository.insertRelease(info, image)
-        if (id != null) return Upload(firmwareRepository.getRelease(id)!!, created = true)
+        if (id != null) {
+            val release = firmwareRepository.getRelease(id)!!
+            firmwareFiles.store(release, image)
+            return Upload(release, created = true)
+        }
 
         val existing = firmwareRepository.findRelease(info.project, info.version)
         if (existing != null && existing.sha256 == info.sha256) return Upload(existing, created = false)
@@ -122,8 +127,37 @@ class OtaService @Inject constructor(
         return firmwareRepository.deleteRequest(deviceId)
     }
 
+    // What the controller sends to a device that asks for a release.
+    sealed interface Download {
+        class Bytes(val image: ByteArray) : Download
+        // nginx serves this internal path itself (X-Accel-Redirect).
+        class Accelerated(val internalPath: String) : Download
+    }
+
+    // `accelerated` is true only when the request came through nginx (which says so in a header
+    // it overwrites): a client that talks to Ktor directly always gets the bytes.
+    fun downloadForDevice(
+        deviceUuid: String?,
+        deviceToken: String?,
+        releaseId: Long,
+        accelerated: Boolean,
+    ): Download {
+        authorize(deviceUuid, deviceToken, releaseId)
+        if (accelerated && firmwareFiles.enabled) {
+            val release = firmwareRepository.getRelease(releaseId)
+            val path = release?.let { firmwareFiles.internalPath(it) { firmwareRepository.getImage(releaseId) } }
+            if (path != null) return Download.Accelerated(path)
+        }
+        return Download.Bytes(loadImage(releaseId))
+    }
+
     // A device may only download the release it has been asked to install.
     fun imageForDevice(deviceUuid: String?, deviceToken: String?, releaseId: Long): ByteArray {
+        authorize(deviceUuid, deviceToken, releaseId)
+        return loadImage(releaseId)
+    }
+
+    private fun authorize(deviceUuid: String?, deviceToken: String?, releaseId: Long) {
         if (deviceUuid.isNullOrBlank() || deviceToken.isNullOrBlank() ||
             !deviceTokenRepository.isTokenCorrect(deviceUuid, deviceToken)
         ) {
@@ -133,9 +167,11 @@ class OtaService @Inject constructor(
         if (request?.releaseId != releaseId) {
             throw DomainException(DomainError.NotFound("Firmware release $releaseId"))
         }
-        return firmwareRepository.getImage(releaseId)
-            ?: throw DomainException(DomainError.NotFound("Firmware release $releaseId"))
     }
+
+    private fun loadImage(releaseId: Long): ByteArray =
+        firmwareRepository.getImage(releaseId)
+            ?: throw DomainException(DomainError.NotFound("Firmware release $releaseId"))
 
     private fun deviceId(deviceUuid: String): Long =
         deviceRepository.getId(deviceUuid) ?: throw DomainException(DomainError.NotFound("Device $deviceUuid"))
@@ -146,6 +182,8 @@ class OtaService @Inject constructor(
         path = firmwarePath(release.id),
         size = release.sizeBytes,
         sha256 = release.sha256,
+        // Only when nginx is set up for it: otherwise the device uses its configured port.
+        port = firmwareFiles.takeIf { it.enabled }?.downloadPort,
     )
 
     companion object {
