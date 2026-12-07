@@ -11,6 +11,10 @@ import com.croniot.client.data.source.remote.mappers.toDomain
 import croniot.models.MqttTopics
 import com.croniot.client.data.util.TaggingSocketFactory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -18,6 +22,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import org.eclipse.paho.client.mqttv3.MqttClient
 import org.eclipse.paho.client.mqttv3.MqttException
+import org.eclipse.paho.client.mqttv3.MqttMessage
 import java.util.concurrent.ConcurrentHashMap
 
 class RemoteSensorDataSourceImpl(
@@ -26,6 +31,7 @@ class RemoteSensorDataSourceImpl(
 ) : RemoteSensorDataSource {
 
     private val handlersByDevice = ConcurrentHashMap<String, MqttHandler>()
+    private val heartbeatsByDevice = ConcurrentHashMap<String, Job>()
 
     override suspend fun listenDeviceSensors(
         deviceUuid: String,
@@ -48,6 +54,7 @@ class RemoteSensorDataSourceImpl(
                 socketFactory = TaggingSocketFactory()
             )
             handlersByDevice[deviceUuid] = handler
+            heartbeatsByDevice.put(deviceUuid, startInterestHeartbeat(mqttClient, deviceUuid))?.cancel()
             Outcome.Ok(sensorDataFlow.asSharedFlow())
         } catch (e: MqttException) {
             Outcome.Err(ConnectionError.MqttBrokerUnreachable(host = brokerUrl, cause = e.message))
@@ -56,10 +63,29 @@ class RemoteSensorDataSourceImpl(
         }
     }
 
+    // The server only re-publishes a device's sensor data while someone says they are
+    // listening (ADR 0014). Heartbeat failures are ignored: the server's interest expires and,
+    // at worst, the next one renews it.
+    private fun startInterestHeartbeat(mqttClient: MqttClient, deviceUuid: String): Job =
+        appScope.launch(Dispatchers.IO) {
+            val topic = MqttTopics.sensorInterest(deviceUuid)
+            while (isActive) {
+                runCatching {
+                    if (mqttClient.isConnected) {
+                        mqttClient.publish(topic, MqttMessage(ByteArray(0)).apply { qos = 0; isRetained = false })
+                    }
+                }
+                delay(MqttTopics.SENSOR_INTEREST_HEARTBEAT_MS)
+            }
+        }
+
     override suspend fun stopListening(deviceUuid: String?) {
         if (deviceUuid != null) {
+            heartbeatsByDevice.remove(deviceUuid)?.cancel()
             handlersByDevice.remove(deviceUuid)?.disconnect()
         } else {
+            heartbeatsByDevice.values.forEach { it.cancel() }
+            heartbeatsByDevice.clear()
             handlersByDevice.values.forEach { it.disconnect() }
             handlersByDevice.clear()
         }

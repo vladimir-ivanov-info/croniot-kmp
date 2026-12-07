@@ -17,6 +17,11 @@ class MqttTopicsTest {
     }
 
     @Test
+    fun `WHEN sensorInterest is called with a device id THEN it builds the app-to-server heartbeat topic`() {
+        assertThat(MqttTopics.sensorInterest("device-1")).isEqualTo("/app_to_server/device-1/sensor_interest")
+    }
+
+    @Test
     fun `WHEN taskProgressWildcard is called THEN it uses a plus wildcard for task type and task uid`() {
         assertThat(MqttTopics.taskProgressWildcard("device-1"))
             .isEqualTo("/server_to_devices/device-1/task_types/+/tasks/+/progress")
