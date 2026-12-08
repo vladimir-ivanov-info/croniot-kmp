@@ -172,9 +172,6 @@ class TaskDaoJooqImpl @Inject constructor(
 
             if (taskRows.isEmpty()) return@transactionResult emptyList()
 
-            val taskIds = taskRows.mapNotNull { it.get(TASK.ID) }
-            if (taskIds.isEmpty()) return@transactionResult emptyList()
-
             val taskUidByTaskId: Map<Long, Long> =
                 taskRows
                     .mapNotNull { r ->
@@ -184,37 +181,46 @@ class TaskDaoJooqImpl @Inject constructor(
                     }
                     .toMap()
 
-            val tsiRecs = tx
-                .selectFrom(TASK_STATE_INFO)
-                .where(TASK_STATE_INFO.TASK.`in`(taskIds))
-                .orderBy(TASK_STATE_INFO.DATE_TIME.asc())
+            // Only the newest state of each task (DISTINCT ON), not every state of every task: the
+            // app calls this each time it opens a device, and a device collects three or more
+            // states per task forever. Loading all of them to keep one per task cost memory and
+            // time in proportion to the device's whole history. Joined by device instead of
+            // `task IN (<every task id>)`, which also grew without limit (one bind value per task).
+            val latestRecs = tx
+                .selectDistinct(
+                    TASK_STATE_INFO.TASK,
+                    TASK_STATE_INFO.DATE_TIME,
+                    TASK_STATE_INFO.STATE,
+                    TASK_STATE_INFO.PROGRESS,
+                    TASK_STATE_INFO.ERROR_MESSAGE,
+                )
+                .on(TASK_STATE_INFO.TASK)
+                .from(TASK_STATE_INFO)
+                .join(TASK).on(TASK_STATE_INFO.TASK.eq(TASK.ID))
+                .join(TASK_TYPE).on(TASK.TASK_TYPE.eq(TASK_TYPE.ID))
+                .join(DEVICE).on(TASK_TYPE.DEVICE.eq(DEVICE.ID))
+                .where(DEVICE.UUID.eq(deviceUuid))
+                .and(TASK_STATE_INFO.DATE_TIME.isNotNull)
+                .orderBy(TASK_STATE_INFO.TASK, TASK_STATE_INFO.DATE_TIME.desc(), TASK_STATE_INFO.ID.desc())
                 .fetch()
 
-            val stateInfosByTaskId: Map<Long, MutableList<TaskStateInfo>> =
-                tsiRecs
-                    .filter { it.task != null && it.dateTime != null }
-                    .groupBy { it.task!! }
-                    .mapValues { (taskId, recs) ->
-                        val taskUid = taskUidByTaskId[taskId] ?: 0L
-
-                        recs.map { rec ->
-                            val zdt = rec.dateTime!!.toZonedDateTime()
-
-                            TaskStateInfo(
-                                taskUid = taskUid,
-                                dateTime = zdt,
-                                state = rec.state ?: "",
-                                progress = rec.progress ?: 0.0,
-                                errorMessage = rec.errorMessage ?: ""
-                            )
-                        }.toMutableList()
-                    }
+            val latestStateByTaskId: Map<Long, TaskStateInfo> =
+                latestRecs.associate { rec ->
+                    val taskId = rec.get(TASK_STATE_INFO.TASK)!!
+                    taskId to TaskStateInfo(
+                        taskUid = taskUidByTaskId[taskId] ?: 0L,
+                        dateTime = rec.get(TASK_STATE_INFO.DATE_TIME)!!.toZonedDateTime(),
+                        state = rec.get(TASK_STATE_INFO.STATE) ?: "",
+                        progress = rec.get(TASK_STATE_INFO.PROGRESS) ?: 0.0,
+                        errorMessage = rec.get(TASK_STATE_INFO.ERROR_MESSAGE) ?: "",
+                    )
+                }
 
             taskRows.map { r ->
                 val taskId = r.get(TASK.ID)!!
                 val taskUid = r.get(TASK.UID)!!
                 val taskTypeUid = r.get(TASK_TYPE.UID)!!
-                val mostRecentStateInfo = stateInfosByTaskId[taskId]?.maxByOrNull { it.dateTime }
+                val mostRecentStateInfo = latestStateByTaskId[taskId]
 
                 Task(
                     uid = taskUid,

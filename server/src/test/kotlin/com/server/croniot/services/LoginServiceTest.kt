@@ -172,4 +172,15 @@ class LoginServiceTest {
         }
         assertInstanceOf(DomainError.InvalidCredentials::class.java, ex.error)
     }
+
+    @Test
+    fun `WHEN token and password are valid THEN loginIot succeeds without loading the whole account`() {
+        every { deviceTokenRepository.getDevice(any()) } returns Device(uuid = "d", name = "d", iot = true)
+        every { accountRepository.verifyPassword(any(), any()) } returns VerifyPasswordResult.Valid(rehashed = false)
+
+        val result = service.loginIot(loginDto.copy(deviceToken = "token"))
+
+        assertTrue(result.success)
+        verify(exactly = 0) { accountRepository.getAccountEagerSkipTasks(any()) }
+    }
 }
