@@ -101,11 +101,11 @@ class LoginService @Inject constructor(
             VerifyPasswordResult.UserNotFound,
             VerifyPasswordResult.Invalid ->
                 throw DomainException(DomainError.InvalidCredentials())
+            // Valid means the account exists. The device only needs the yes/no: there is no need
+            // to load the account with every device, sensor and task type (it used to be loaded
+            // here and thrown away, several queries per board boot).
             is VerifyPasswordResult.Valid -> Unit
         }
-
-        accountRepository.getAccountEagerSkipTasks(accountEmail)
-            ?: throw DomainException(DomainError.NotFound("account"))
 
         return Result(true, "Login success")
     }

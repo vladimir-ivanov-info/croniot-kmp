@@ -73,6 +73,37 @@ class TaskDaoJooqImplIntegrationTest {
     }
 
     @Test
+    fun `WHEN tasks have many states THEN getAll keeps only the newest state of each task`() {
+        val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-latest", taskTypeUid = 1L)
+        val first = dao.create(taskTypeId, 1L)!!
+        val second = dao.create(taskTypeId, 1L)!!
+        val start = ZonedDateTime.of(2026, 4, 20, 9, 0, 0, 0, ZoneOffset.UTC)
+        // Inserted out of order on purpose: the newest by date_time wins, not the last inserted
+        stateInfoDao.insert(stateInfo(first.uid, start.plusMinutes(2), "COMPLETED", 1.0), taskIdForUid(first.uid))
+        stateInfoDao.insert(stateInfo(first.uid, start, "RECEIVED", 0.0), taskIdForUid(first.uid))
+        stateInfoDao.insert(stateInfo(first.uid, start.plusMinutes(1), "RUNNING", 0.5), taskIdForUid(first.uid))
+        stateInfoDao.insert(stateInfo(second.uid, start, "RECEIVED", 0.0), taskIdForUid(second.uid))
+
+        val byUid = dao.getAll(deviceUuid).associateBy { it.uid }
+
+        assertEquals(2, byUid.size)
+        assertEquals("COMPLETED", byUid.getValue(first.uid).mostRecentStateInfo?.state)
+        assertEquals(first.uid, byUid.getValue(first.uid).mostRecentStateInfo?.taskUid)
+        assertEquals("RECEIVED", byUid.getValue(second.uid).mostRecentStateInfo?.state)
+    }
+
+    @Test
+    fun `WHEN a task has no state yet THEN getAll returns it without one`() {
+        val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-nostate", taskTypeUid = 1L)
+        val created = dao.create(taskTypeId, 1L)!!
+
+        val retrieved = dao.getAll(deviceUuid).single()
+
+        assertEquals(created.uid, retrieved.uid)
+        assertNull(retrieved.mostRecentStateInfo)
+    }
+
+    @Test
     fun `WHEN the device has no tasks THEN getAll returns an empty list`() {
         val (deviceUuid, _) = insertTaskType(deviceUuid = "dev-empty", taskTypeUid = 1L)
         assertTrue(dao.getAll(deviceUuid).isEmpty())
