@@ -3,14 +3,17 @@ package com.server.croniot.data.db.daos
 import com.server.croniot.data.db.entities.DeviceEntity
 import com.server.croniot.testsupport.PostgresTestcontainer
 import croniot.models.Account
+import croniot.models.Task
 import croniot.models.TaskStateInfo
 import croniot.models.TaskType
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -29,20 +32,70 @@ class TaskDaoJooqImplIntegrationTest {
     }
 
     @Test
-    fun `WHEN create is called THEN it inserts a Task row and returns a Task with the generated uid`() {
-        val (_, taskTypeId) = insertTaskType(taskTypeUid = 10L)
+    fun `nextUid hands out increasing uids above the old random range and within an int`() {
+        val first = dao.nextUid()
+        val second = dao.nextUid()
 
-        val task = dao.create(taskTypeId = taskTypeId, taskTypeUid = 10L)
+        assertTrue(first > 10_000_000L, "above Random.nextLong(1, 10000001) of the old uids")
+        assertTrue(second > first)
+        assertTrue(second <= Int.MAX_VALUE.toLong(), "the device reads taskUid as an int")
+    }
 
-        assertNotNull(task)
-        assertEquals(10L, task!!.taskTypeUid)
-        assertTrue(task.uid >= 0L, "uid is generated as a non-negative random Long")
+    @Test
+    fun `two tasks cannot share a uid`() {
+        val (_, taskTypeId) = insertTaskType(deviceUuid = "dev-unique", taskTypeUid = 1L)
+        dao.insert(Task(uid = 777L, parametersValues = emptyMap(), taskTypeUid = 1L), taskTypeId)
+
+        val duplicate = runCatching {
+            dao.insert(Task(uid = 777L, parametersValues = emptyMap(), taskTypeUid = 1L), taskTypeId)
+        }
+
+        assertTrue(duplicate.isFailure, "uq_task_uid rejects a repeated uid")
+    }
+
+    @Test
+    fun `a queued task stays pending until delivered, and only online devices get retries`() {
+        val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-queue", taskTypeUid = 1L)
+        val now = OffsetDateTime.now()
+        val taskId = dao.insert(Task(uid = 900L, parametersValues = emptyMap(), taskTypeUid = 1L), taskTypeId, now.plusMinutes(15))
+        dao.insert(Task(uid = 901L, parametersValues = emptyMap(), taskTypeUid = 1L), taskTypeId) // history, not queued
+
+        assertEquals(listOf(900L), dao.pendingTasks(deviceUuid, now).map { it.task.uid })
+        // device_status has no row: offline, so no periodic retry.
+        assertTrue(dao.pendingTasksToRetry(now, now).isEmpty())
+
+        val deviceId = PostgresTestcontainer.dsl.fetchOne("SELECT id FROM device WHERE uuid = ?", deviceUuid)!!.getValue("id") as Long
+        DeviceStatusDao(PostgresTestcontainer.dsl).upsert(deviceId, online = true, bootId = 1)
+        assertEquals(listOf(900L), dao.pendingTasksToRetry(now, now).map { it.task.uid })
+
+        dao.markSent(listOf(taskId), now)
+        assertTrue(dao.pendingTasksToRetry(sentBefore = now.minusSeconds(30), now = now).isEmpty(), "just sent")
+
+        assertTrue(dao.markDelivered(taskId))
+        assertFalse(dao.markDelivered(taskId))
+        assertTrue(dao.pendingTasks(deviceUuid, now).isEmpty())
+    }
+
+    @Test
+    fun `expirePending takes the due tasks out of the queue once`() {
+        val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-expire", taskTypeUid = 2L)
+        val now = OffsetDateTime.now()
+        dao.insert(Task(uid = 910L, parametersValues = emptyMap(), taskTypeUid = 2L), taskTypeId, now.minusSeconds(1))
+        dao.insert(Task(uid = 911L, parametersValues = emptyMap(), taskTypeUid = 2L), taskTypeId, now.plusMinutes(5))
+
+        val expired = dao.expirePending(now)
+
+        assertEquals(listOf(910L), expired.map { it.task.uid })
+        assertEquals(deviceUuid, expired.single().deviceUuid)
+        assertEquals(2L, expired.single().task.taskTypeUid)
+        assertTrue(dao.expirePending(now).isEmpty())
+        assertEquals(listOf(911L), dao.pendingTasks(deviceUuid, now).map { it.task.uid })
     }
 
     @Test
     fun `WHEN deviceUuid, taskTypeUid and taskUid match THEN get returns the task, otherwise null`() {
         val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-1", taskTypeUid = 42L)
-        val created = dao.create(taskTypeId, 42L)!!
+        val created = createTask(taskTypeId, 42L)
 
         val found = dao.get(deviceUuid, 42L, created.uid)
         assertNotNull(found)
@@ -57,7 +110,7 @@ class TaskDaoJooqImplIntegrationTest {
     @Test
     fun `WHEN device has tasks THEN getAll returns them with the most recent state info attached`() {
         val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-gall", taskTypeUid = 1L)
-        val created = dao.create(taskTypeId, 1L)!!
+        val created = createTask(taskTypeId, 1L)
         val taskId = taskIdForUid(created.uid)
 
         val early = ZonedDateTime.of(2026, 4, 20, 9, 0, 0, 0, ZoneOffset.UTC)
@@ -82,7 +135,7 @@ class TaskDaoJooqImplIntegrationTest {
     @Test
     fun `WHEN getAllStateInfoHistory is called THEN it orders by dateTime desc, id desc and respects the limit`() {
         val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-hist", taskTypeUid = 1L)
-        val task = dao.create(taskTypeId, 1L)!!
+        val task = createTask(taskTypeId, 1L)
         val taskId = taskIdForUid(task.uid)
 
         val t0 = ZonedDateTime.of(2026, 4, 20, 8, 0, 0, 0, ZoneOffset.UTC)
@@ -103,7 +156,7 @@ class TaskDaoJooqImplIntegrationTest {
     @Test
     fun `WHEN before and beforeId are given THEN getAllStateInfoHistory uses them as a cursor with id tiebreaker on ties`() {
         val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-cursor", taskTypeUid = 1L)
-        val task = dao.create(taskTypeId, 1L)!!
+        val task = createTask(taskTypeId, 1L)
         val taskId = taskIdForUid(task.uid)
 
         val t0 = ZonedDateTime.of(2026, 4, 20, 12, 0, 0, 0, ZoneOffset.UTC)
@@ -139,8 +192,8 @@ class TaskDaoJooqImplIntegrationTest {
         val deviceId = deviceDao.insert(device(accountId, "dev-filter"))
         val ttA = taskTypeDao.upsert(TaskType(uid = 1L, name = "A", description = ""), deviceId)
         val ttB = taskTypeDao.upsert(TaskType(uid = 2L, name = "B", description = ""), deviceId)
-        val taskA = dao.create(ttA, 1L)!!
-        val taskB = dao.create(ttB, 2L)!!
+        val taskA = createTask(ttA, 1L)
+        val taskB = createTask(ttB, 2L)
 
         val t = ZonedDateTime.of(2026, 4, 20, 10, 0, 0, 0, ZoneOffset.UTC)
         stateInfoDao.insert(stateInfo(taskA.uid, t, "for-A", 0.0), taskIdForUid(taskA.uid))
@@ -153,7 +206,7 @@ class TaskDaoJooqImplIntegrationTest {
     @Test
     fun `WHEN filters are applied THEN getAllStateInfoHistoryCount mirrors the filters of getAllStateInfoHistory`() {
         val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-count", taskTypeUid = 1L)
-        val task = dao.create(taskTypeId, 1L)!!
+        val task = createTask(taskTypeId, 1L)
         val taskId = taskIdForUid(task.uid)
         val t = ZonedDateTime.of(2026, 4, 20, 10, 0, 0, 0, ZoneOffset.UTC)
         stateInfoDao.insert(stateInfo(task.uid, t.minusHours(2), "A", 0.0), taskId)
@@ -185,7 +238,7 @@ class TaskDaoJooqImplIntegrationTest {
         )
         val duration = croniot.models.ParameterTask(uid = 5L, name = "duration", type = "number", unit = "", description = "")
         val unknown = croniot.models.ParameterTask(uid = 6L, name = "other", type = "number", unit = "", description = "")
-        val task = croniot.models.Task(uid = 1234L, parametersValues = mapOf(duration to "30", unknown to "x"), taskTypeUid = 3L)
+        val task = Task(uid = 1234L, parametersValues = mapOf(duration to "30", unknown to "x"), taskTypeUid = 3L)
 
         val taskId = dao.insert(task, taskTypeId)
 
@@ -197,7 +250,7 @@ class TaskDaoJooqImplIntegrationTest {
     @Test
     fun `latestState returns the newest state of the task`() {
         val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-latest", taskTypeUid = 1L)
-        val taskId = dao.insert(croniot.models.Task(uid = 55L, parametersValues = emptyMap(), taskTypeUid = 1L), taskTypeId)
+        val taskId = dao.insert(Task(uid = 55L, parametersValues = emptyMap(), taskTypeUid = 1L), taskTypeId)
         val t = ZonedDateTime.of(2026, 1, 1, 12, 0, 0, 0, ZoneOffset.UTC)
 
         assertNull(stateInfoDao.latestState(taskId))
@@ -253,6 +306,12 @@ class TaskDaoJooqImplIntegrationTest {
             deviceId = deviceId,
         )
         return deviceUuid to taskTypeId
+    }
+
+    private fun createTask(taskTypeId: Long, taskTypeUid: Long): Task {
+        val task = Task(uid = dao.nextUid(), parametersValues = emptyMap(), taskTypeUid = taskTypeUid)
+        dao.insert(task, taskTypeId)
+        return task
     }
 
     private fun taskIdForUid(taskUid: Long): Long =

@@ -3,6 +3,7 @@ package com.croniot.client.domain.repositories
 import Outcome
 import com.croniot.client.domain.errors.TaskError
 import com.croniot.client.domain.models.Task
+import com.croniot.client.domain.models.TaskDelivery
 import com.croniot.client.domain.models.TaskStateInfo
 import com.croniot.client.domain.models.TaskStateInfoHistoryEntry
 import com.croniot.client.domain.models.events.TaskStateInfoEvent
@@ -30,7 +31,7 @@ interface TasksRepository {
 
     fun observeTaskStateInfoUpdates(deviceUuid: String): Flow<TaskStateInfoEvent>
 
-    suspend fun sendNewTask(newTask: Task): Outcome<Unit, TaskError>
+    suspend fun sendNewTask(newTask: Task): Outcome<TaskDelivery, TaskError>
 
     suspend fun addTask(task: Task)
 

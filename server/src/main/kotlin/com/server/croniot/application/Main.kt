@@ -214,6 +214,8 @@ fun main() {
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { serverLogWriter.stop() } })
 
     DI.appComponent.logRetentionService().schedule(DI.appComponent.applicationScope())
+    // Expires and resends queued tasks (ADR 0016).
+    DI.appComponent.taskDeliveryService().schedule(DI.appComponent.applicationScope())
 
     try {
         MqttController.start()

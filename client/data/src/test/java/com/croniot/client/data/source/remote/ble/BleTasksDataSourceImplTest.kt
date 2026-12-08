@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.ZonedDateTime
+import com.croniot.client.domain.models.TaskDelivery
 
 class BleTasksDataSourceImplTest {
 
@@ -175,7 +176,7 @@ class BleTasksDataSourceImplTest {
 
         val result = dataSource.sendNewTask(MessageAddTask("device-1", "10", emptyMap()))
 
-        assertEquals(Outcome.Ok(Unit), result)
+        assertEquals(Outcome.Ok(TaskDelivery.SENT), result)
     }
 
     @Test

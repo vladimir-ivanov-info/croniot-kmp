@@ -35,6 +35,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.ZonedDateTime
+import com.croniot.client.domain.models.TaskDelivery
+import com.croniot.client.features.tasktypes.R
+import com.croniot.client.presentation.UiText
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreateTaskViewModelTest {
@@ -106,7 +109,7 @@ class CreateTaskViewModelTest {
     @Test
     fun `WHEN updateParameter is called multiple times and sendTask is called THEN the accumulated values are forwarded to sendNewTaskUseCase`() = runTest(testDispatcher) {
         coEvery { getDeviceUseCase(deviceUuid) } returns device
-        coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(Unit)
+        coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(TaskDelivery.SENT)
         viewModel.initialize(deviceUuid, taskTypeOne.uid)
 
         viewModel.updateParameter(10L, "value-10")
@@ -151,7 +154,7 @@ class CreateTaskViewModelTest {
             val stateUpdates = MutableSharedFlow<TaskStateInfo>(extraBufferCapacity = 4)
             coEvery { getLatestTaskStateInfoUseCase(deviceUuid, taskTypeOne.uid) } returns initialState
             every { observeTaskStateInfoUseCase(deviceUuid, taskTypeOne.uid) } returns stateUpdates
-            coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(Unit)
+            coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(TaskDelivery.SENT)
 
             // A pending send is required for the round-trip log to fire (sendTimestampMs > 0).
             viewModel.sendStatefulTask(deviceUuid, taskTypeOne.uid, parameterUid = 1L, newValue = "on")
@@ -179,7 +182,7 @@ class CreateTaskViewModelTest {
             val stateUpdates = MutableSharedFlow<TaskStateInfo>(extraBufferCapacity = 4)
             coEvery { getLatestTaskStateInfoUseCase(deviceUuid, taskTypeOne.uid) } returns initialState
             every { observeTaskStateInfoUseCase(deviceUuid, taskTypeOne.uid) } returns stateUpdates
-            coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(Unit)
+            coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(TaskDelivery.SENT)
 
             viewModel.sendStatefulTask(deviceUuid, taskTypeOne.uid, parameterUid = 1L, newValue = "on")
             val job = launch { viewModel.observeTaskTypeLatestState(deviceUuid, taskTypeOne).collect {} }
@@ -212,7 +215,7 @@ class CreateTaskViewModelTest {
 
     @Test
     fun `WHEN sendStatefulTask succeeds THEN no snackbar event is emitted`() = runTest(testDispatcher) {
-        coEvery { sendNewTaskUseCase(deviceUuid, taskTypeOne.uid, any()) } returns Outcome.Ok(Unit)
+        coEvery { sendNewTaskUseCase(deviceUuid, taskTypeOne.uid, any()) } returns Outcome.Ok(TaskDelivery.SENT)
         val events = mutableListOf<CreateTaskUiEvent>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.events.collect { events.add(it) }
@@ -241,8 +244,25 @@ class CreateTaskViewModelTest {
     }
 
     @Test
+    fun `a switch change queued for an offline device tells the user it is not applied yet`() = runTest(testDispatcher) {
+        coEvery { sendNewTaskUseCase(deviceUuid, taskTypeOne.uid, any()) } returns Outcome.Ok(TaskDelivery.QUEUED)
+        val events = mutableListOf<CreateTaskUiEvent>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events.add(it) }
+        }
+
+        viewModel.sendStatefulTask(deviceUuid, taskTypeOne.uid, parameterUid = 5L, newValue = "on")
+
+        assertEquals(
+            listOf(CreateTaskUiEvent.ShowSnackbar(UiText.Resource(R.string.task_queued_device_offline))),
+            events,
+        )
+        job.cancel()
+    }
+
+    @Test
     fun `WHEN sendStatefulTask is called THEN it sends only the single updated parameter`() = runTest(testDispatcher) {
-        coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(Unit)
+        coEvery { sendNewTaskUseCase(any(), any(), any()) } returns Outcome.Ok(TaskDelivery.SENT)
 
         viewModel.sendStatefulTask(deviceUuid, taskTypeOne.uid, parameterUid = 7L, newValue = "off")
 

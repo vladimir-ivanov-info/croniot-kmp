@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Croniot</string>
     <string name="task_sent_successfully">Task sent successfully</string>
+    <string name="task_queued_device_offline">The device is offline: the task will be sent when it reconnects</string>
     <string name="configuration">Configuration</string>
     <string name="add_task">Add task</string>
 </resources>

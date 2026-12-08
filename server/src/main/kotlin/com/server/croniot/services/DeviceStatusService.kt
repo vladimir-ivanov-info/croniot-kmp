@@ -16,6 +16,7 @@ import javax.inject.Inject
 class DeviceStatusService @Inject constructor(
     private val deviceRepository: DeviceRepository,
     private val deviceStatusDao: DeviceStatusDao,
+    private val taskDeliveryService: TaskDeliveryService,
 ) {
     private val logger = KotlinLogging.logger {}
 
@@ -42,6 +43,8 @@ class DeviceStatusService @Inject constructor(
             is Status.Online -> {
                 deviceStatusDao.upsert(deviceId, online = true, bootId = status.bootId)
                 logger.info { "Device $deviceUuid is online (boot ${status.bootId ?: "?"})" }
+                // Tasks created while it was away (ADR 0016).
+                taskDeliveryService.onDeviceOnline(deviceUuid)
             }
         }
     }

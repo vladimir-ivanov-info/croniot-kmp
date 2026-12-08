@@ -26,12 +26,14 @@ class TaskStateTest {
         assertThat(TaskState.isTerminal("COMPLETED")).isEqualTo(true)
         assertThat(TaskState.isTerminal("ERROR")).isEqualTo(true)
         assertThat(TaskState.isTerminal("ABORTED")).isEqualTo(true)
+        assertThat(TaskState.isTerminal("EXPIRED")).isEqualTo(true)
     }
 
     @Test
     fun `progress states and switch values do not end a task`() {
         assertThat(TaskState.isTerminal("RUNNING")).isEqualTo(false)
         assertThat(TaskState.isTerminal("RECEIVED")).isEqualTo(false)
+        assertThat(TaskState.isTerminal("QUEUED")).isEqualTo(false)
         assertThat(TaskState.isTerminal("on")).isEqualTo(false)
     }
 }

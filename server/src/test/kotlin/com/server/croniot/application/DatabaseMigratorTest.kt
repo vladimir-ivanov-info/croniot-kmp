@@ -73,4 +73,34 @@ class DatabaseMigratorTest {
         assertEquals(listOf("1" to "SQL") + laterMigrations, ds.history())
         assertTrue(ds.count("SELECT count(*) FROM feature_flag") == 3)
     }
+
+    // V5 (ADR 0016): old random task uids could repeat, and the ghost tasks of the old
+    // handleNewTask used uids up to Long.MAX_VALUE. The migration must leave every uid unique
+    // without touching the first owner of each one, and start the sequence past the old ones.
+    @Test
+    fun `WHEN tasks have repeated or missing uids THEN V5 makes them unique and starts the sequence past them`() {
+        val ds = PostgresTestcontainer.newEmptyDatabase("mig_task_uid")
+        val v1 = javaClass.getResource("/db/migration/V1__baseline.sql")!!.readText()
+        ds.connection.use { connection ->
+            connection.createStatement().use { st ->
+                st.execute(v1)
+                st.execute("INSERT INTO account (id, uuid, nickname, email, password) VALUES (1, 'a-1', 'n', 'e@x', 'p')")
+                st.execute("INSERT INTO device (id, uuid, account) VALUES (1, 'd-1', 1)")
+                st.execute("INSERT INTO task_type (id, uid, device) VALUES (1, 1, 1)")
+                st.execute(
+                    "INSERT INTO task (id, uid, task_type) VALUES " +
+                        "(1, 500, 1), (2, 500, 1), (3, NULL, 1), (4, 10000000, 1), (5, 9223372036854775000, 1)",
+                )
+            }
+        }
+
+        DatabaseMigrator.migrate(ds)
+
+        assertEquals(5, ds.count("SELECT count(DISTINCT uid) FROM task"))
+        assertEquals(1, ds.count("SELECT count(*) FROM task WHERE id = 1 AND uid = 500"), "the oldest keeps its uid")
+        assertEquals(1, ds.count("SELECT count(*) FROM task WHERE id = 4 AND uid = 10000000"))
+        assertEquals(2, ds.count("SELECT count(*) FROM task WHERE id IN (2, 3) AND uid > 10000000 AND uid < 2147483647"))
+        assertEquals(0, ds.count("SELECT count(*) FROM task WHERE pending_delivery"), "old tasks are history, not queued")
+        assertEquals(1, ds.count("SELECT count(*) FROM (SELECT nextval('task_uid_seq') AS v) s WHERE v > 10000002"))
+    }
 }

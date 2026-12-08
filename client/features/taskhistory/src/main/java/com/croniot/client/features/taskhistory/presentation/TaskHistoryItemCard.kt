@@ -35,7 +35,7 @@ fun TaskHistoryItemCard(item: TaskHistoryItem) {
     val iconTint: Color
 
     when (item.state) {
-        TaskState.CREATED.name -> {
+        TaskState.CREATED.name, TaskState.QUEUED.name -> {
             icon = Icons.Default.Schedule
             iconTint = MaterialTheme.colorScheme.onSurfaceVariant
         }
@@ -47,7 +47,7 @@ fun TaskHistoryItemCard(item: TaskHistoryItem) {
             icon = Icons.Default.CheckCircle
             iconTint = MaterialTheme.colorScheme.primary
         }
-        TaskState.ERROR.name, TaskState.ABORTED.name -> {
+        TaskState.ERROR.name, TaskState.ABORTED.name, TaskState.EXPIRED.name -> {
             icon = Icons.Default.ErrorOutline
             iconTint = MaterialTheme.colorScheme.error
         }

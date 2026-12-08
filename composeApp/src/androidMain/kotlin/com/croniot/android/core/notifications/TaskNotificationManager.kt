@@ -83,11 +83,12 @@ class TaskNotificationManager(
                 )
             }
 
-            // Replaces the ongoing progress notification of a task the device's restart interrupted.
-            TaskState.ABORTED -> {
+            // ABORTED replaces the ongoing progress notification of a task the device's restart
+            // interrupted; EXPIRED tells that a queued task never reached the device.
+            TaskState.ABORTED, TaskState.EXPIRED -> {
                 notificationHelper.show(
                     title = taskTypeName,
-                    text = info.errorMessage.ifEmpty { "Aborted" },
+                    text = info.errorMessage.ifEmpty { if (state == TaskState.ABORTED) "Aborted" else "Expired" },
                     channelId = NotificationHelper.CHANNEL_ID_TASK_PROGRESS,
                     notificationId = notifId,
                 )

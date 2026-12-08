@@ -5,6 +5,7 @@ import com.croniot.client.data.source.remote.mqtt.TasksDataSource
 import com.croniot.client.domain.errors.RemoteError
 import com.croniot.client.domain.errors.TaskError
 import com.croniot.client.domain.models.Task
+import com.croniot.client.domain.models.TaskDelivery
 import com.croniot.client.domain.models.TaskStateInfoHistoryEntry
 import com.croniot.client.domain.models.events.TaskStateInfoEvent
 import croniot.messages.MessageAddTask
@@ -58,11 +59,11 @@ class BleTasksDataSourceImpl(
     override suspend fun fetchTasks(deviceUuid: String): Outcome<List<Task>, TaskError> =
         Outcome.Ok(emptyList())
 
-    override suspend fun sendNewTask(messageAddTask: MessageAddTask): Outcome<Unit, TaskError> {
+    override suspend fun sendNewTask(messageAddTask: MessageAddTask): Outcome<TaskDelivery, TaskError> {
         val connection = connectionPool.get(messageAddTask.deviceUuid)
             ?: return Outcome.Err(TaskError.Remote(RemoteError.Unreachable))
         return when (connection.sendNewTask(messageAddTask)) {
-            is Outcome.Ok -> Outcome.Ok(Unit)
+            is Outcome.Ok -> Outcome.Ok(TaskDelivery.SENT)
             is Outcome.Err -> Outcome.Err(TaskError.Remote(RemoteError.Unknown))
         }
     }

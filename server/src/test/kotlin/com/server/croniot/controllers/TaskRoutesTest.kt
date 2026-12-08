@@ -371,49 +371,46 @@ class TaskRoutesTest {
         coVerify(exactly = 0) { MqttController.sendNewTask(any(), any()) }
     }
 
-    @Test
-    fun `WHEN no existing task is found THEN addTaskProgress creates a new task and sends it over MQTT`() {
-        val taskService = mockk<TaskService>()
+    private fun controllerWithUnknownTask(taskService: TaskService, taskRepository: TaskRepository, taskUid: Long): TaskController {
         val taskTypeService = mockk<TaskTypeService>()
         val deviceService = mockk<DeviceService>()
-        val taskRepository = mockk<TaskRepository>()
         every { deviceService.getByUuid("device-uuid") } returns Device(uuid = "device-uuid", name = "d", iot = true)
         every { deviceService.getId("device-uuid") } returns 5L
         every { taskTypeService.getId(5L, 42L) } returns 10L
-        every { taskRepository.get("device-uuid", 42L, 1L) } returns null
+        every { taskRepository.get("device-uuid", 42L, taskUid) } returns null
         every { taskService.iotSendTimestamps } returns java.util.concurrent.ConcurrentHashMap()
-        val createdTask = Task(uid = 99L, parametersValues = emptyMap(), taskTypeUid = 42L)
-        every { taskService.create(10L, 42L) } returns createdTask
-        // the task row id (555) is deliberately different from the task type id (10)
-        every { taskRepository.getId("device-uuid", 42L, 99L) } returns 555L
-        every { taskService.createTaskState(any(), 555L) } returns Unit
-        coEvery { MqttController.sendNewTask("device-uuid", any()) } returns Unit
-        val controller = TaskController(taskService, taskTypeService, deviceService, taskRepository, applicationScope)
-
-        controller.addTaskProgress("device-uuid", progressUpdate)
-
-        verify(exactly = 1) { taskService.createTaskState(any(), 555L) }
-        verify(exactly = 0) { taskService.createTaskState(any(), 10L) }
-        coVerify(timeout = 2000, exactly = 1) { MqttController.sendNewTask("device-uuid", any()) }
+        coEvery { MqttController.sendNewTaskStateInfo("device-uuid", 42L, taskUid, any()) } returns Unit
+        return TaskController(taskService, taskTypeService, deviceService, taskRepository, applicationScope)
     }
 
     @Test
-    fun `WHEN new task creation fails THEN addTaskProgress does not send anything over MQTT`() {
+    fun `a state for an unknown task creates no task but still reaches the app`() {
         val taskService = mockk<TaskService>()
-        val taskTypeService = mockk<TaskTypeService>()
-        val deviceService = mockk<DeviceService>()
         val taskRepository = mockk<TaskRepository>()
-        every { deviceService.getByUuid("device-uuid") } returns Device(uuid = "device-uuid", name = "d", iot = true)
-        every { deviceService.getId("device-uuid") } returns 5L
-        every { taskTypeService.getId(5L, 42L) } returns 10L
-        every { taskRepository.get("device-uuid", 42L, 1L) } returns null
-        every { taskService.iotSendTimestamps } returns java.util.concurrent.ConcurrentHashMap()
-        every { taskService.create(10L, 42L) } returns null
-        val controller = TaskController(taskService, taskTypeService, deviceService, taskRepository, applicationScope)
+        val controller = controllerWithUnknownTask(taskService, taskRepository, taskUid = 1L)
 
         controller.addTaskProgress("device-uuid", progressUpdate)
 
+        verify(exactly = 0) { taskService.createTaskState(any(), any()) }
         coVerify(exactly = 0) { MqttController.sendNewTask(any(), any()) }
+        coVerify(timeout = 2000, exactly = 1) {
+            MqttController.sendNewTaskStateInfo("device-uuid", 42L, 1L, match { it.state == "RUNNING" })
+        }
+    }
+
+    @Test
+    fun `the answer to a state sync (taskUid -1) only updates the app, it is not a task`() {
+        val taskService = mockk<TaskService>()
+        val taskRepository = mockk<TaskRepository>()
+        val controller = controllerWithUnknownTask(taskService, taskRepository, taskUid = -1L)
+
+        controller.addTaskProgress("device-uuid", progressUpdate.copy(taskUid = -1L, state = "on", progress = -1.0))
+
+        verify(exactly = 0) { taskService.createTaskState(any(), any()) }
+        coVerify(exactly = 0) { MqttController.sendNewTask(any(), any()) }
+        coVerify(timeout = 2000, exactly = 1) {
+            MqttController.sendNewTaskStateInfo("device-uuid", 42L, -1L, match { it.state == "on" })
+        }
     }
 
     @Test
@@ -429,6 +426,7 @@ class TaskRoutesTest {
         every { taskRepository.get("device-uuid", 42L, 1L) } returns existingTask
         every { taskRepository.getId("device-uuid", 42L, 1L) } returns 555L
         every { taskRepository.getLatestState(555L) } returns "RECEIVED"
+        every { taskRepository.markDelivered(555L) } returns true
         every { taskService.iotSendTimestamps } returns java.util.concurrent.ConcurrentHashMap()
         every { taskService.createTaskState(any(), 555L) } returns Unit
         coEvery { MqttController.sendNewTaskStateInfo("device-uuid", 42L, 1L, any()) } returns Unit
@@ -456,6 +454,7 @@ class TaskRoutesTest {
             Task(uid = 1L, parametersValues = emptyMap(), taskTypeUid = 42L)
         every { taskRepository.getId("device-uuid", 42L, 1L) } returns 555L
         every { taskRepository.getLatestState(555L) } returns latestState
+        every { taskRepository.markDelivered(555L) } returns false
         every { taskService.iotSendTimestamps } returns java.util.concurrent.ConcurrentHashMap()
         every { taskService.createTaskState(any(), 555L) } returns Unit
         coEvery { MqttController.sendNewTaskStateInfo("device-uuid", 42L, 1L, any()) } returns Unit
@@ -502,6 +501,29 @@ class TaskRoutesTest {
     }
 
     @Test
+    fun `any state from the device takes the task out of the delivery queue`() {
+        val taskService = mockk<TaskService>()
+        val taskRepository = mockk<TaskRepository>()
+        val controller = controllerWithExistingTask(taskService, taskRepository, latestState = "QUEUED")
+
+        controller.addTaskProgress("device-uuid", progressUpdate.copy(state = "RECEIVED", progress = 0.0))
+
+        verify(exactly = 1) { taskRepository.markDelivered(555L) }
+        verify(exactly = 1) { taskService.createTaskState(match { it.state == "RECEIVED" }, 555L) }
+    }
+
+    @Test
+    fun `a device state after EXPIRED wins, because the device did get the task`() {
+        val taskService = mockk<TaskService>()
+        val taskRepository = mockk<TaskRepository>()
+        val controller = controllerWithExistingTask(taskService, taskRepository, latestState = "EXPIRED")
+
+        controller.addTaskProgress("device-uuid", progressUpdate)
+
+        verify(exactly = 1) { taskService.createTaskState(match { it.state == "RUNNING" }, 555L) }
+    }
+
+    @Test
     fun `a terminal state from the journal never creates a task`() {
         val taskService = mockk<TaskService>()
         val taskTypeService = mockk<TaskTypeService>()
@@ -516,29 +538,9 @@ class TaskRoutesTest {
 
         controller.addTaskProgress("device-uuid", progressUpdate.copy(state = "COMPLETED"), fromJournal = true)
 
-        verify(exactly = 0) { taskService.create(any(), any()) }
-        coVerify(exactly = 0) { MqttController.sendNewTask(any(), any()) }
-    }
-
-    @Test
-    fun `WHEN the id of the newly created task cannot be found THEN addTaskProgress stores no state and sends nothing`() {
-        val taskService = mockk<TaskService>()
-        val taskTypeService = mockk<TaskTypeService>()
-        val deviceService = mockk<DeviceService>()
-        val taskRepository = mockk<TaskRepository>()
-        every { deviceService.getByUuid("device-uuid") } returns Device(uuid = "device-uuid", name = "d", iot = true)
-        every { deviceService.getId("device-uuid") } returns 5L
-        every { taskTypeService.getId(5L, 42L) } returns 10L
-        every { taskRepository.get("device-uuid", 42L, 1L) } returns null
-        every { taskService.iotSendTimestamps } returns java.util.concurrent.ConcurrentHashMap()
-        every { taskService.create(10L, 42L) } returns Task(uid = 99L, parametersValues = emptyMap(), taskTypeUid = 42L)
-        every { taskRepository.getId("device-uuid", 42L, 99L) } returns null
-        val controller = TaskController(taskService, taskTypeService, deviceService, taskRepository, applicationScope)
-
-        controller.addTaskProgress("device-uuid", progressUpdate)
-
         verify(exactly = 0) { taskService.createTaskState(any(), any()) }
         coVerify(exactly = 0) { MqttController.sendNewTask(any(), any()) }
+        coVerify(exactly = 0) { MqttController.sendNewTaskStateInfo(any(), any(), any(), any()) }
     }
 
     @Test

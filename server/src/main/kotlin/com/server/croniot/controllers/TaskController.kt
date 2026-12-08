@@ -56,7 +56,7 @@ class TaskController @Inject constructor(
                 // if (!taskTypeService.exists(device.uuid, taskTypeUid)) return
 
                 val deviceId = deviceService.getId(deviceUuid) ?: return
-                val taskTypeId = taskTypeService.getId(deviceId, taskTypeUid) ?: return
+                taskTypeService.getId(deviceId, taskTypeUid) ?: return
                 val sentAt = taskService.iotSendTimestamps.remove("$deviceUuid:$taskTypeUid")
                 // if (sentAt != null) {
                 // println("[RTT] IoT round-trip (server→IoT→server): ${t0 - sentAt}ms (state=$taskState)")
@@ -65,34 +65,30 @@ class TaskController @Inject constructor(
 
                 val existingTask = tasksRepository.get(deviceUuid, taskTypeUid, taskUid)
 
-                if (existingTask == null && fromJournal) {
-                    // The journal copy only completes a task the server knows; it never creates one.
-                    logger.debug { "task_final for unknown task $taskUid (type $taskTypeUid) of $deviceUuid, ignored" }
+                if (existingTask == null) {
+                    // No task is ever created here (it used to, and left ghost tasks behind): the
+                    // only tasks are the ones the app creates. What arrives without one is the
+                    // answer to a state sync (taskUid -1), an order that came over BLE (0) or a
+                    // task the server does not know; the app still gets it live, for the current
+                    // state of a switch, but nothing is stored. The journal copy of a terminal
+                    // state is old news by then and is dropped.
+                    if (fromJournal) {
+                        logger.debug { "task_final for unknown task $taskUid (type $taskTypeUid) of $deviceUuid, ignored" }
+                    } else {
+                        forwardUntrackedState(deviceUuid, taskTypeUid, taskUid, taskState, taskProgress, errorMessage)
+                    }
                     return@measure
                 }
 
-                if (existingTask != null) {
-                    measure("existingTask processing", log = { logger.debug { it } }) {
-                        handleExistingTask(
-                            deviceUuid,
-                            taskTypeUid,
-                            taskUid,
-                            taskState,
-                            taskProgress,
-                            errorMessage
-                        )
-                    }
-                } else {
-                    measure("newTask processing", log = { logger.debug { it } }) {
-                        handleNewTask(
-                            deviceUuid,
-                            taskTypeId,
-                            taskTypeUid,
-                            taskState,
-                            taskProgress,
-                            errorMessage
-                        )
-                    }
+                measure("existingTask processing", log = { logger.debug { it } }) {
+                    handleExistingTask(
+                        deviceUuid,
+                        taskTypeUid,
+                        taskUid,
+                        taskState,
+                        taskProgress,
+                        errorMessage
+                    )
                 }
                 // println("[RTT] addTaskProgress TOTAL: ${System.currentTimeMillis() - t0}ms (state=$taskState)")
             }
@@ -101,41 +97,20 @@ class TaskController @Inject constructor(
         }
     }
 
-    private fun handleNewTask(
+    private fun forwardUntrackedState(
         deviceUuid: String,
-        taskTypeId: Long,
         taskTypeUid: Long,
+        taskUid: Long,
         taskState: String,
         taskProgress: Double,
         errorMessage: String,
     ) {
-        val t0 = System.currentTimeMillis()
-        val task = taskService.create(taskTypeId, taskTypeUid) ?: return
-        // println("[RTT] handleNewTask create: ${System.currentTimeMillis() - t0}ms")
-
-        // task_state_info.task refers to task.id, not to task_type.id
-        val taskId = tasksRepository.getId(deviceUuid, taskTypeUid, task.uid)
-        if (taskId == null) {
-            logger.error { "Task ${task.uid} (type $taskTypeUid) of $deviceUuid was just created but not found" }
-            return
+        if (taskUid > 0) {
+            logger.warn { "State $taskState for unknown task $taskUid (type $taskTypeUid) of $deviceUuid: forwarded, not stored" }
         }
-
-        val stateInfo = TaskStateInfo(
-            taskTypeUid,
-            ZonedDateTime.now(),
-            taskState,
-            taskProgress,
-            errorMessage,
-        )
-        taskService.createTaskState(stateInfo, taskId)
-        // println("[RTT] handleNewTask createState: ${System.currentTimeMillis() - t0}ms")
-
-        val taskWithState = task.copy(mostRecentStateInfo = stateInfo)
-        measure("newTask MQTT sending", log = { logger.debug { it } }) {
-            applicationScope.launch {
-                MqttController.sendNewTask(deviceUuid, taskWithState)
-                // println("[RTT] handleNewTask MQTT sent: ${System.currentTimeMillis() - t0}ms (state=$taskState)")
-            }
+        val stateInfoDto = TaskStateInfo(taskUid, ZonedDateTime.now(), taskState, taskProgress, errorMessage).toDto()
+        applicationScope.launch {
+            MqttController.sendNewTaskStateInfo(deviceUuid, taskTypeUid, taskUid, stateInfoDto)
         }
     }
 
@@ -152,10 +127,14 @@ class TaskController @Inject constructor(
         val taskId = tasksRepository.getId(deviceUuid, taskTypeUid, taskUid) ?: return
         logger.debug { "handleExistingTask get: ${System.currentTimeMillis() - t0}ms" }
 
+        // Any state from the device means it has the task: out of the delivery queue (ADR 0016).
+        tasksRepository.markDelivered(taskId)
+
         // A terminal state is final. This also drops the second copy of a terminal state, which
-        // arrives both by MQTT and by the journal (task_final), in whichever order.
+        // arrives both by MQTT and by the journal (task_final), in whichever order. EXPIRED is
+        // the server's guess, not the device's: if the device did get the task, its state wins.
         val latestState = tasksRepository.getLatestState(taskId)
-        if (latestState != null && TaskState.isTerminal(latestState)) {
+        if (latestState != null && TaskState.isTerminal(latestState) && latestState != TaskState.EXPIRED.name) {
             logger.debug { "Task $taskUid (type $taskTypeUid) of $deviceUuid already ended in $latestState, ignoring $taskState" }
             return
         }

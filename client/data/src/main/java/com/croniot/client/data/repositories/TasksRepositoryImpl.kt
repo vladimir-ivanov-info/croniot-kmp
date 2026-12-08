@@ -6,6 +6,7 @@ import com.croniot.client.data.source.taskhistory.LocalTaskHistoryDataSource
 import com.croniot.client.data.source.transport.TransportRouter
 import com.croniot.client.domain.errors.TaskError
 import com.croniot.client.domain.models.Task
+import com.croniot.client.domain.models.TaskDelivery
 import com.croniot.client.domain.models.TaskStateInfo
 import com.croniot.client.domain.models.TaskStateInfoHistoryEntry
 import com.croniot.client.domain.models.TransportKind
@@ -145,12 +146,14 @@ class TasksRepositoryImpl(
                 it.state != TaskState.CREATED.name &&
                     it.state != TaskState.UNDEFINED.name &&
                     it.state != TaskState.ERROR.name &&
-                    it.state != TaskState.ABORTED.name
+                    it.state != TaskState.ABORTED.name &&
+                    it.state != TaskState.QUEUED.name &&
+                    it.state != TaskState.EXPIRED.name
             }
             .maxByOrNull { it.dateTime }
     }
 
-    override suspend fun sendNewTask(newTask: Task): Outcome<Unit, TaskError> {
+    override suspend fun sendNewTask(newTask: Task): Outcome<TaskDelivery, TaskError> {
         val messageAddTask = MessageAddTask( // TODO refactor MessageAddTask so it can receive Task object directly
             newTask.deviceUuid,
             newTask.taskTypeUid.toString(),
