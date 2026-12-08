@@ -25,6 +25,7 @@ import kotlinx.serialization.Serializable
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.MqttCallback
 import org.eclipse.paho.client.mqttv3.MqttClient
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttException
 import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
@@ -58,6 +59,16 @@ object MqttController {
         MemoryPersistence(),
     )
 
+    // Paho's default (10 QoS 1/2 publishes in flight) is too low for this client even though
+    // every publish waits for its ack under clientLock: Paho frees the slot on its callback
+    // thread, after waking the publisher, so with the CPU saturated the count lags behind and
+    // publish() throws "Too many publishes in progress (32202)". Seen in deploy/loadtest with
+    // 2000 boards on 1 vCPU: ~800 acks and ~1800 live readings lost in a reconnect burst.
+    // Everything else keeps Paho's defaults (the same as the old no-arg connect()).
+    private const val PUBLISHER_MAX_INFLIGHT = 1000
+
+    private fun publisherConnectOptions() = MqttConnectOptions().apply { maxInflight = PUBLISHER_MAX_INFLIGHT }
+
     private val clientLock = Mutex()
     private val deviceClients = mutableListOf<MqttClient>()
 
@@ -83,7 +94,7 @@ object MqttController {
                     while (!deviceMqttClient.isConnected) {
                         try {
                             logger.info { "Attempting MQTT reconnection..." }
-                            deviceMqttClient.connect()
+                            deviceMqttClient.connect(publisherConnectOptions())
                             logger.info { "MQTT reconnected to broker" }
                         } catch (e: MqttException) {
                             logger.warn { "MQTT reconnection failed: ${e.message}. Retrying in 5s..." }
@@ -98,7 +109,7 @@ object MqttController {
             override fun deliveryComplete(token: IMqttDeliveryToken?) {}
         })
 
-        deviceMqttClient.connect()
+        deviceMqttClient.connect(publisherConnectOptions())
 
         initTaskProgressController()
         initDeviceLogController()
