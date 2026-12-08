@@ -16,4 +16,7 @@ ENV CRONIOT_ADMIN_UI=false
 # En producción el compose se gestiona desde fuera: no hay `docker` dentro del contenedor
 ENV CRONIOT_MANAGE_DOCKER=false
 
-ENTRYPOINT ["java", "-jar", "/app/server.jar"]
+# Opciones de la JVM por entorno (perfiles de deploy/: vacío = valores por defecto de la JVM,
+# que es lo que había antes). `exec` para que la JVM sea el PID 1 y reciba el SIGTERM de Docker.
+ENV JAVA_OPTS=""
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/server.jar"]

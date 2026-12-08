@@ -19,8 +19,17 @@ data class Secrets(
     val jwtRefreshTokenTtlDays: Long,
     val dbPoolMaxSize: Int,
     val dbPoolMinIdle: Int,
+    // Intentos por minuto y por IP en las rutas de autenticación. Solo se sube para las pruebas de
+    // carga (deploy/loadtest), donde todas las placas simuladas salen de la misma IP.
+    val authRateLimitPerMinute: Int = DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE,
+    // Hilos de Netty que ejecutan las peticiones HTTP (callGroupSize). null = el valor de Ktor, uno
+    // por CPU. Las rutas hacen JDBC bloqueante, así que con 1 vCPU una consulta lenta (o el bcrypt de
+    // un login) para todas las demás: el perfil pequeño lo sube (docker-compose.small.yml).
+    val httpCallThreads: Int? = null,
 ) {
     companion object {
+        const val DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE = 5
+
         private val localProperties: Properties by lazy {
             Properties().apply {
                 val candidates = listOf(
@@ -48,6 +57,11 @@ data class Secrets(
                 jwtRefreshTokenTtlDays = resolveLong("CRONIOT_JWT_REFRESH_TTL_DAYS", 30L),
                 dbPoolMaxSize = resolveInt("CRONIOT_DB_POOL_MAX_SIZE", 8),
                 dbPoolMinIdle = resolveInt("CRONIOT_DB_POOL_MIN_IDLE", 2),
+                authRateLimitPerMinute = resolveInt(
+                    "CRONIOT_AUTH_RATE_LIMIT_PER_MINUTE",
+                    DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE,
+                ),
+                httpCallThreads = resolveOptional("CRONIOT_HTTP_CALL_THREADS")?.toIntOrNull()?.takeIf { it > 0 },
             )
         }
 

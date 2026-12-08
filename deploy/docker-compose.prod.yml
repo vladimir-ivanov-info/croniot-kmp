@@ -24,6 +24,12 @@ services:
       CRONIOT_KEYSTORE_PASSWORD: ${CRONIOT_KEYSTORE_PASSWORD}
       CRONIOT_JWT_SECRET_CURRENT: ${CRONIOT_JWT_SECRET_CURRENT}
       CRONIOT_JWT_SECRET_PREVIOUS: ${CRONIOT_JWT_SECRET_PREVIOUS:-}
+      # Opciones de la JVM (vacío = las de la JVM por defecto: heap máximo = 25 % de la RAM).
+      # El perfil pequeño pone las suyas: ver docker-compose.small.yml.
+      JAVA_OPTS: ${CRONIOT_JAVA_OPTS:-}
+      CRONIOT_DB_POOL_MAX_SIZE: ${CRONIOT_DB_POOL_MAX_SIZE:-8}
+      # Hilos que atienden peticiones HTTP (vacío = uno por CPU, lo de Ktor)
+      CRONIOT_HTTP_CALL_THREADS: ${CRONIOT_HTTP_CALL_THREADS:-}
       # Hora de Madrid para la JVM: /dateTime, /hour, /minute y /second responden con la hora
       # local del proceso (la leen los dispositivos) y los logs salen en esa hora. Las columnas
       # de fecha son TIMESTAMPTZ, así que los datos guardados no cambian.

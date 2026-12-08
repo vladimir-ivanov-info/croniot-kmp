@@ -80,6 +80,9 @@ jobs:
         run: |
           ssh vps "mkdir -p $DEPLOY_DIR/mosquitto"
           scp deploy/docker-compose.prod.yml vps:$DEPLOY_DIR/docker-compose.yml
+          # Perfil para máquinas de 1 vCPU / 1 GB. Solo se usa si el .env del servidor lo pide con
+          # COMPOSE_FILE=docker-compose.yml:docker-compose.small.yml; si no, no cambia nada.
+          scp deploy/docker-compose.small.yml vps:$DEPLOY_DIR/docker-compose.small.yml
           scp deploy/mosquitto/mosquitto.conf vps:$DEPLOY_DIR/mosquitto/mosquitto.conf
 
       - name: Deploy and verify (rollback on failure)
