@@ -1,5 +1,5 @@
-# Perfil PEQUEÑO: máquina de 1 vCPU y 1 GB de RAM, uso pequeño (ver los resultados medidos en
-# deploy/loadtest/README.md). Se aplica ENCIMA de docker-compose.yml (= docker-compose.prod.yml):
+# Perfil PEQUEÑO: máquina de 1 vCPU y 1 GB de RAM, uso pequeño: hasta ~1000 placas a ritmo real, o
+# ~150 con el ritmo en vivo del firmware de hoy (medido en deploy/loadtest/README.md). Se aplica ENCIMA de docker-compose.yml (= docker-compose.prod.yml):
 #
 #   # en /opt/croniot/.env de la máquina pequeña
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.small.yml

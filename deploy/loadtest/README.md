@@ -67,3 +67,28 @@ los `mem_limit` de `docker-compose.small.yml` (724 MB entre los tres, sin swap).
 otras CPU (`LT_GEN_CPUSET`, por defecto 6-11). Diferencias con una VM real: el núcleo es de la máquina
 de desarrollo (más rápido que una vCPU compartida de un VPS barato), no hay vecinos ruidosos y el
 disco es local.
+
+Para ver en qué gasta la JVM la memoria, añadir `-XX:NativeMemoryTracking=summary` a
+`CRONIOT_JAVA_OPTS` (`run.sh` la respeta) y, con un nivel en marcha,
+`docker exec croniot-lt-server-1 jcmd 1 VM.native_memory summary`.
+
+## Resultados (2026-12, portátil de desarrollo)
+
+5 min por nivel. Pequeño = `docker-compose.small.yml` en 1 CPU; grande = compose de producción con el
+Postgres de #62 en 6 CPU. RAM en MiB (máximo del nivel), CPU en % de un núcleo (media del tramo
+estable), latencia MQTT→BD p50 / p95 en ms, pérdidas = lo que no está en Postgres al acabar.
+
+| Placas | RAM total peq. / grande | CPU peq. / grande | MQTT→BD peq. | MQTT→BD grande | Pérdidas peq. / grande |
+|---|---|---|---|---|---|
+| 1 | 403 / 1217 | 6 / 10 | 33 / 58 | 46 / 71 | 0 / 0 |
+| 10 | 405 / 1239 | 4 / 5 | 20 / 42 | 24 / 58 | 0 / 0 |
+| 50 | 413 / 1255 | 7 / 9 | 15 / 42 | 14 / 41 | 0 / 0 |
+| 200 | 427 / 1257 | 14 / 16 | 22 / 72 | 13 / 42 | 0 / 0 |
+| 1000 | 470 / 1282 | 26 / 51 | 13 / 42 | 16 / 85 | 0 / 0 |
+| 2000 (reconexión de todas a la vez) | 467 / 1324 | 61 / 94 | 42 / 83 352 | 18 / 104 | 0 / 0 |
+| 4000 (ídem) | 538 / 1580 | 74 / 140 | 156 248 / 286 863 | 29 / 79 493 | 21 % (la JVM se reinicia) / 0 |
+
+Con `--live-rate 4.6` (el firmware de hoy) el pequeño va bien hasta 200 placas (CPU 56 %, MQTT→BD
+p95 74 ms) y se satura a 400 (cola de 25-40 s, 3,6 % de lecturas en vivo perdidas). En el grande,
+la RAM de Postgres es casi toda `shared_buffers` (2 GB) llenándose de caché. Detalle y conclusiones en
+la documentación del servidor (`server.md` §4e).
