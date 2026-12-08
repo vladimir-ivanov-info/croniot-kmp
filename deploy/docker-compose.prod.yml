@@ -65,6 +65,12 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    # Un descriptor de fichero por conexión MQTT. Con el límite blando por defecto de Docker (1024)
+    # el broker deja de aceptar conexiones hacia la placa ~1010: medido con deploy/loadtest.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       - "1883:1883"
     volumes:

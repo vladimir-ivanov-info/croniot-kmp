@@ -23,6 +23,9 @@ services:
       # 4 conexiones bastan con 1 vCPU (Postgres no corre más de una consulta a la vez de verdad)
       CRONIOT_DB_POOL_MAX_SIZE: ${CRONIOT_DB_POOL_MAX_SIZE:-4}
       CRONIOT_DB_POOL_MIN_IDLE: ${CRONIOT_DB_POOL_MIN_IDLE:-1}
+      # Con 1 vCPU Ktor pondría 1 solo hilo para las peticiones HTTP, y como las rutas hacen JDBC
+      # bloqueante, una consulta lenta o el bcrypt de un login dejaban esperando a todas las demás.
+      CRONIOT_HTTP_CALL_THREADS: ${CRONIOT_HTTP_CALL_THREADS:-4}
 
   db:
     mem_limit: ${DB_MEM_LIMIT:-256m}
