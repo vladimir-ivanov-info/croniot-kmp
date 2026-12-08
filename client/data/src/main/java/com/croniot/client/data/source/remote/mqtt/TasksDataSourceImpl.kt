@@ -10,12 +10,14 @@ import com.croniot.client.data.util.TaggingSocketFactory
 import com.croniot.client.domain.errors.RemoteError
 import com.croniot.client.domain.errors.TaskError
 import com.croniot.client.domain.models.Task
+import com.croniot.client.domain.models.TaskDelivery
 import com.croniot.client.domain.models.TaskStateInfoHistoryEntry
 import com.croniot.client.domain.models.events.TaskStateInfoEvent
 import com.croniot.client.core.util.StringUtil.generateUniqueString
 import croniot.messages.MessageAddTask
 import croniot.messages.MessageRequestTaskStateInfoSync
 import croniot.models.MqttTopics
+import croniot.models.TaskState
 import flatMap
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
@@ -105,10 +107,11 @@ class TasksDataSourceImpl(
         runRemote { taskApi.requestTaskConfigurations(deviceUuid) }
             .map { dtos -> dtos.map { it.toModel() } }
 
-    override suspend fun sendNewTask(messageAddTask: MessageAddTask): Outcome<Unit, TaskError> =
+    override suspend fun sendNewTask(messageAddTask: MessageAddTask): Outcome<TaskDelivery, TaskError> =
         runRemote { taskApi.addTask(messageAddTask) }
             .flatMap { result ->
-                if (result.success) Outcome.Ok(Unit)
+                // The server answers the task's first state: QUEUED when the device is offline.
+                if (result.success) Outcome.Ok(if (result.message == TaskState.QUEUED.name) TaskDelivery.QUEUED else TaskDelivery.SENT)
                 else Outcome.Err(TaskError.Remote(RemoteError.ServerError(result.message)))
             }
 

@@ -14,7 +14,8 @@ class DeviceStatusServiceTest {
 
     private val deviceRepository: DeviceRepository = mockk()
     private val dao: DeviceStatusDao = mockk(relaxUnitFun = true)
-    private val service = DeviceStatusService(deviceRepository, dao)
+    private val taskDeliveryService: TaskDeliveryService = mockk(relaxUnitFun = true)
+    private val service = DeviceStatusService(deviceRepository, dao, taskDeliveryService)
 
     @Test
     fun `WHEN parsing status payloads THEN LWT, birth and garbage are told apart`() {
@@ -32,6 +33,7 @@ class DeviceStatusServiceTest {
         service.onStatusMessage("dev-1", "{\"boot\":96}")
 
         verify { dao.upsert(7L, online = true, bootId = 96L) }
+        verify { taskDeliveryService.onDeviceOnline("dev-1") }
     }
 
     @Test
@@ -41,6 +43,7 @@ class DeviceStatusServiceTest {
         service.onStatusMessage("dev-1", "offline")
 
         verify { dao.upsert(7L, online = false, bootId = null) }
+        verify(exactly = 0) { taskDeliveryService.onDeviceOnline(any()) }
     }
 
     @Test

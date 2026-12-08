@@ -1,6 +1,8 @@
 package com.server.croniot.data.db.daos
 
+import com.server.croniot.jooq.sequences.TASK_UID_SEQ
 import com.server.croniot.jooq.tables.Device.Companion.DEVICE
+import com.server.croniot.jooq.tables.DeviceStatus.Companion.DEVICE_STATUS
 import com.server.croniot.jooq.tables.ParameterTask.Companion.PARAMETER_TASK
 import com.server.croniot.jooq.tables.Task.Companion.TASK
 import com.server.croniot.jooq.tables.TaskParameterValue.Companion.TASK_PARAMETER_VALUE
@@ -12,45 +14,24 @@ import croniot.models.TaskStateInfo
 import croniot.models.dto.TaskStateInfoHistoryEntryDto
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.*
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import javax.inject.Inject
-import kotlin.random.Random
 
 class TaskDaoJooqImpl @Inject constructor(
     private val dsl: DSLContext,
 ) : TaskDao {
 
-    override fun create(taskTypeId: Long, taskTypeUid: Long): Task? {
-        val taskUid = Random.nextLong(from = 0, until = Long.MAX_VALUE)
+    override fun nextUid(): Long = dsl.nextval(TASK_UID_SEQ)
 
-        val insertedId: Long? = dsl.transactionResult { config ->
-            val tx = using(config)
-
-            tx.insertInto(TASK)
-                .set(TASK.UID, taskUid)
-                .set(TASK.TASK_TYPE, taskTypeId)
-                .returning(TASK.ID)
-                .fetchOne()
-                ?.get(TASK.ID)
-        }
-
-        if (insertedId == null) {
-            return null
-        }
-
-        return Task(
-            uid = taskUid,
-            taskTypeUid = taskTypeUid,
-            parametersValues = mutableMapOf(),
-        )
-    }
-
-    override fun insert(task: Task, taskTypeId: Long): Long = dsl.transactionResult { cfg ->
+    override fun insert(task: Task, taskTypeId: Long, expiresAt: OffsetDateTime?): Long = dsl.transactionResult { cfg ->
         val tx = using(cfg)
 
         val taskId = tx.insertInto(TASK)
             .set(TASK.UID, task.uid)
             .set(TASK.TASK_TYPE, taskTypeId)
+            .set(TASK.PENDING_DELIVERY, expiresAt != null)
+            .set(TASK.EXPIRES_AT, expiresAt)
             .returning(TASK.ID)
             .fetchOne()!!
             .get(TASK.ID)!!
@@ -75,6 +56,69 @@ class TaskDaoJooqImpl @Inject constructor(
         }
 
         taskId
+    }
+
+    override fun markDelivered(taskId: Long): Boolean =
+        dsl.update(TASK)
+            .set(TASK.PENDING_DELIVERY, false)
+            .where(TASK.ID.eq(taskId))
+            .and(TASK.PENDING_DELIVERY.isTrue)
+            .execute() > 0
+
+    override fun markSent(taskIds: Collection<Long>, at: OffsetDateTime) {
+        if (taskIds.isEmpty()) return
+        dsl.update(TASK)
+            .set(TASK.LAST_SENT_AT, at)
+            .where(TASK.ID.`in`(taskIds))
+            .execute()
+    }
+
+    override fun pendingTasks(deviceUuid: String, now: OffsetDateTime): List<PendingTask> =
+        pending(DEVICE.UUID.eq(deviceUuid).and(TASK.EXPIRES_AT.gt(now)))
+
+    override fun pendingTasksToRetry(sentBefore: OffsetDateTime, now: OffsetDateTime): List<PendingTask> =
+        pending(
+            TASK.EXPIRES_AT.gt(now)
+                .and(TASK.LAST_SENT_AT.isNull.or(TASK.LAST_SENT_AT.lt(sentBefore)))
+                .and(
+                    exists(
+                        selectOne().from(DEVICE_STATUS)
+                            .where(DEVICE_STATUS.DEVICE.eq(DEVICE.ID))
+                            .and(DEVICE_STATUS.ONLINE.isTrue),
+                    ),
+                ),
+        )
+
+    override fun expirePending(now: OffsetDateTime): List<PendingTask> = dsl.transactionResult { cfg ->
+        val tx = using(cfg)
+        // Locked and skipped by a concurrent run (two servers, or a slow tick), so each task
+        // expires once.
+        val expired = pending(TASK.EXPIRES_AT.le(now), tx, lock = true)
+        if (expired.isNotEmpty()) {
+            tx.update(TASK)
+                .set(TASK.PENDING_DELIVERY, false)
+                .where(TASK.ID.`in`(expired.map { it.taskId }))
+                .and(TASK.PENDING_DELIVERY.isTrue)
+                .execute()
+        }
+        expired
+    }
+
+    // Pending tasks matching [condition] (on TASK and DEVICE), oldest first, with their parameters.
+    private fun pending(condition: org.jooq.Condition, ctx: DSLContext = dsl, lock: Boolean = false): List<PendingTask> {
+        val query = ctx.select(TASK.ID, TASK.UID, TASK_TYPE.UID, DEVICE.UUID)
+            .from(TASK)
+            .join(TASK_TYPE).on(TASK.TASK_TYPE.eq(TASK_TYPE.ID))
+            .join(DEVICE).on(TASK_TYPE.DEVICE.eq(DEVICE.ID))
+            .where(TASK.PENDING_DELIVERY.isTrue)
+            .and(condition)
+            .orderBy(TASK.ID)
+        val rows = if (lock) query.forUpdate().of(TASK).skipLocked().fetch() else query.fetch()
+        return rows.mapNotNull { r ->
+            val deviceUuid = r.get(DEVICE.UUID) ?: return@mapNotNull null
+            val task = get(deviceUuid, r.get(TASK_TYPE.UID)!!, r.get(TASK.UID)!!) ?: return@mapNotNull null
+            PendingTask(taskId = r.get(TASK.ID)!!, deviceUuid = deviceUuid, task = task)
+        }
     }
 
     override fun getId(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Long? =

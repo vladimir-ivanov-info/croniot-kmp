@@ -2,6 +2,7 @@ package com.croniot.client.data.source.remote.mqtt
 
 import Outcome
 import com.croniot.client.domain.models.Task
+import com.croniot.client.domain.models.TaskDelivery
 import com.croniot.client.domain.models.TaskStateInfoHistoryEntry
 import com.croniot.client.domain.models.events.TaskStateInfoEvent
 import com.croniot.client.domain.errors.TaskError
@@ -25,7 +26,7 @@ interface TasksDataSource {
 
     suspend fun fetchTasks(deviceUuid: String): Outcome<List<Task>, TaskError>
 
-    suspend fun sendNewTask(messageAddTask: MessageAddTask): Outcome<Unit, TaskError>
+    suspend fun sendNewTask(messageAddTask: MessageAddTask): Outcome<TaskDelivery, TaskError>
 
     suspend fun requestTaskStateInfoSync(deviceUuid: String, taskTypeUid: Long): Outcome<Unit, TaskError>
 

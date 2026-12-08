@@ -1,6 +1,7 @@
 package com.server.croniot.services
 
 import com.server.croniot.application.ApplicationScope
+import com.server.croniot.data.db.daos.PendingTask
 import com.server.croniot.data.mappers.toDto
 import com.server.croniot.data.repositories.DeviceRepository
 import com.server.croniot.data.repositories.TaskRepository
@@ -19,13 +20,13 @@ import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
-import kotlin.random.Random
 
 class TaskService @Inject constructor(
     private val taskRepository: TaskRepository,
     private val taskTypeRepository: TaskTypeRepository,
     private val deviceRepository: DeviceRepository,
     private val applicationScope: ApplicationScope,
+    private val taskDeliveryService: TaskDeliveryService,
 ) {
 
     private val logger = KotlinLogging.logger {}
@@ -34,10 +35,6 @@ class TaskService @Inject constructor(
 
     fun createTaskState(taskStateInfo: TaskStateInfo, taskId: Long) {
         taskRepository.createTaskState(taskStateInfo, taskId)
-    }
-
-    fun create(taskTypeId: Long, taskTypeUid: Long): Task? {
-        return taskRepository.create(taskTypeId, taskTypeUid)
     }
 
     fun addTask(message: MessageAddTask): Result {
@@ -70,13 +67,17 @@ class TaskService @Inject constructor(
             val t1 = System.currentTimeMillis()
             logger.debug { "addTask DB lookups: ${t1 - t0}ms" }
 
-            val taskUid = Random.nextLong(1, 10000001) // TODO use UUID or DB sequence to avoid collisions
+            val taskUid = taskRepository.nextUid()
             val task = Task(taskUid, parametersValuesForDatabase, taskTypeUid.toLong())
-            val taskId = taskRepository.create(task, taskTypeId)
+            // Pending (in the delivery queue) until the device reports a state for it, ADR 0016.
+            val taskId = taskRepository.create(task, taskTypeId, taskDeliveryService.expiresAt())
             val t2 = System.currentTimeMillis()
             logger.debug { "addTask create task: ${t2 - t1}ms" }
 
-            val taskStateInfo = TaskStateInfo(taskUid, ZonedDateTime.now(), TaskState.CREATED.name, 0.0, "")
+            // Never claim a delivery that has not happened: with the device offline the task is
+            // QUEUED and the response says so.
+            val initialState = if (taskDeliveryService.isOnline(deviceId)) TaskState.CREATED else TaskState.QUEUED
+            val taskStateInfo = TaskStateInfo(taskUid, ZonedDateTime.now(), initialState.name, 0.0, "")
             taskRepository.createTaskState(taskStateInfo, taskId)
             val t3 = System.currentTimeMillis()
             logger.debug { "addTask createState: ${t3 - t2}ms" }
@@ -86,7 +87,8 @@ class TaskService @Inject constructor(
                 val tMqtt0 = System.currentTimeMillis()
                 MqttController.sendNewTask(deviceUuid, taskWithState)
                 val tMqtt1 = System.currentTimeMillis()
-                MqttController.sendTaskToDevice(deviceUuid, taskWithState)
+                // Even if device_status says offline (it may be stale): the device ignores a repeat.
+                taskDeliveryService.send(listOf(PendingTask(taskId, deviceUuid, taskWithState)))
                 val tMqtt2 = System.currentTimeMillis()
                 iotSendTimestamps["$deviceUuid:$taskTypeUid"] = tMqtt2
                 logger.debug {
@@ -95,7 +97,8 @@ class TaskService @Inject constructor(
             }
             logger.debug { "addTask TOTAL (before MQTT): ${System.currentTimeMillis() - t0}ms" }
 
-            return Result(true, "")
+            // The app tells "sent" from "queued" by this message.
+            return Result(true, initialState.name)
         } catch (e: Exception) {
             logger.error(e) { "Error in addTask" }
             return Result(false, "")

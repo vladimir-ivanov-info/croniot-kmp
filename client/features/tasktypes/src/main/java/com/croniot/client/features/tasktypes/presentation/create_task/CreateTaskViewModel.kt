@@ -4,6 +4,7 @@ import Outcome
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.croniot.client.domain.models.TaskDelivery
 import com.croniot.client.domain.models.TaskStateInfo
 import com.croniot.client.domain.models.TaskType
 import com.croniot.client.domain.errors.TaskError
@@ -65,7 +66,9 @@ class CreateTaskViewModel(
                 val isIoTState = state.state != TaskState.CREATED.name &&
                     state.state != TaskState.UNDEFINED.name &&
                     state.state != TaskState.ERROR.name &&
-                    state.state != TaskState.ABORTED.name
+                    state.state != TaskState.ABORTED.name &&
+                    state.state != TaskState.QUEUED.name &&
+                    state.state != TaskState.EXPIRED.name
                 if (sendTimestampMs > 0 && isIoTState) {
                     Log.d("RTT", "Round-trip: ${System.currentTimeMillis() - sendTimestampMs}ms → ${state.state}")
                     sendTimestampMs = 0
@@ -98,7 +101,8 @@ class CreateTaskViewModel(
             sendTimestampMs = System.currentTimeMillis()
             val params = mutableMapOf(parameterUid to newValue)
             val result = sendNewTaskUseCase(deviceUuid, taskTypeUid, params)
-            if(result is Outcome.Err){
+            // A queued switch change is not applied yet: say so, like an error.
+            if (result is Outcome.Err || (result is Outcome.Ok && result.value == TaskDelivery.QUEUED)) {
                 _events.tryEmit(CreateTaskUiEvent.ShowSnackbar(result.toUiText()))
             }
         }
@@ -109,8 +113,11 @@ sealed interface CreateTaskUiEvent {
     data class ShowSnackbar(val message: UiText) : CreateTaskUiEvent
 }
 
-private fun Outcome<Unit, TaskError>.toUiText(): UiText = when (this) {
-    is Outcome.Ok -> UiText.Resource(R.string.task_sent_successfully)
+private fun Outcome<TaskDelivery, TaskError>.toUiText(): UiText = when (this) {
+    is Outcome.Ok -> when (value) {
+        TaskDelivery.SENT -> UiText.Resource(R.string.task_sent_successfully)
+        TaskDelivery.QUEUED -> UiText.Resource(R.string.task_queued_device_offline)
+    }
     is Outcome.Err -> when (val taskError = error) {
         is TaskError.Remote -> taskError.error.toUiText()
     }

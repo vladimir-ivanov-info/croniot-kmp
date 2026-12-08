@@ -3,6 +3,7 @@ package com.croniot.testing.fakes
 import Outcome
 import com.croniot.client.domain.errors.TaskError
 import com.croniot.client.domain.models.Task
+import com.croniot.client.domain.models.TaskDelivery
 import com.croniot.client.domain.models.TaskStateInfo
 import com.croniot.client.domain.models.TaskStateInfoHistoryEntry
 import com.croniot.client.domain.models.events.TaskStateInfoEvent
@@ -12,7 +13,7 @@ import kotlinx.coroutines.flow.emptyFlow
 
 class FakeTasksRepository(
     private var fetchTasksOutcome: Outcome<List<Task>, TaskError> = Outcome.Ok(emptyList()),
-    private var sendNewTaskOutcome: Outcome<Unit, TaskError> = Outcome.Ok(Unit),
+    private var sendNewTaskOutcome: Outcome<TaskDelivery, TaskError> = Outcome.Ok(TaskDelivery.SENT),
     private var requestSyncOutcome: Outcome<Unit, TaskError> = Outcome.Ok(Unit),
     private var historyOutcome: Outcome<List<TaskStateInfoHistoryEntry>, TaskError> = Outcome.Ok(emptyList()),
     private var historyCountOutcome: Outcome<Int, TaskError> = Outcome.Ok(0),
@@ -59,7 +60,7 @@ class FakeTasksRepository(
 
     override fun observeTaskStateInfoUpdates(deviceUuid: String): Flow<TaskStateInfoEvent> = taskStateInfoEventsFlow
 
-    override suspend fun sendNewTask(newTask: Task): Outcome<Unit, TaskError> = sendNewTaskOutcome
+    override suspend fun sendNewTask(newTask: Task): Outcome<TaskDelivery, TaskError> = sendNewTaskOutcome
 
     override suspend fun addTask(task: Task) = Unit
 

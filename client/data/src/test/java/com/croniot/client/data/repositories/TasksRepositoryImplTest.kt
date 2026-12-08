@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.ZonedDateTime
 import kotlin.time.Duration.Companion.seconds
+import com.croniot.client.domain.models.TaskDelivery
 
 class TasksRepositoryImplTest {
 
@@ -241,11 +242,11 @@ class TasksRepositoryImplTest {
     @Test
     fun `WHEN sendNewTask is called THEN it delegates to the data source for the device transport`() = runTest {
         val newTask = task(1L)
-        coEvery { cloudTasksDataSource.sendNewTask(any()) } returns Outcome.Ok(Unit)
+        coEvery { cloudTasksDataSource.sendNewTask(any()) } returns Outcome.Ok(TaskDelivery.SENT)
 
         val result = repository.sendNewTask(newTask)
 
-        assertEquals(Outcome.Ok(Unit), result)
+        assertEquals(Outcome.Ok(TaskDelivery.SENT), result)
         coVerify(exactly = 1) { cloudTasksDataSource.sendNewTask(any()) }
     }
 

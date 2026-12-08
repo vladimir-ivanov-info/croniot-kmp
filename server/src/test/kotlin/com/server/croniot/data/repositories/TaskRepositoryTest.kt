@@ -59,10 +59,10 @@ class TaskRepositoryTest {
     }
 
     @Test
-    fun `WHEN create is called by taskTypeId THEN it returns a freshly created task with the given task type uid`() {
-        val task = repository.create(taskTypeId = 5L, taskTypeUid = 99L)
+    fun `nextUid comes from the dao and never repeats`() {
+        val first = repository.nextUid()
 
-        assertEquals(99L, task?.taskTypeUid)
+        assertTrue(repository.nextUid() > first)
     }
 
     @Test

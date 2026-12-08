@@ -8,17 +8,18 @@ import com.croniot.client.domain.errors.TaskError
 import com.croniot.testing.fakes.FakeTasksRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import com.croniot.client.domain.models.TaskDelivery
 
 class SendNewTaskUseCaseImplTest {
 
     @Test
     fun `WHEN repository accepts the task THEN it returns Ok`() = runTest {
-        val repository = FakeTasksRepository(sendNewTaskOutcome = Outcome.Ok(Unit))
+        val repository = FakeTasksRepository(sendNewTaskOutcome = Outcome.Ok(TaskDelivery.SENT))
         val useCase = SendNewTaskUseCaseImpl(repository)
 
         val result = useCase("device-1", 10L, mapOf(1L to "value"))
 
-        assertThat(result).isEqualTo(Outcome.Ok(Unit))
+        assertThat(result).isEqualTo(Outcome.Ok(TaskDelivery.SENT))
     }
 
     @Test
@@ -39,6 +40,6 @@ class SendNewTaskUseCaseImplTest {
 
         val result = useCase("device-7", 20L, mapOf(3L to "on"))
 
-        assertThat(result).isEqualTo(Outcome.Ok(Unit))
+        assertThat(result).isEqualTo(Outcome.Ok(TaskDelivery.SENT))
     }
 }

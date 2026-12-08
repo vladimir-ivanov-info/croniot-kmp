@@ -1,5 +1,6 @@
 package com.server.croniot.testsupport.fakes
 
+import com.server.croniot.data.db.daos.PendingTask
 import com.server.croniot.data.db.daos.TaskDao
 import croniot.models.Task
 import croniot.models.dto.TaskStateInfoHistoryEntryDto
@@ -19,9 +20,6 @@ class FakeTaskDao : TaskDao {
     /** Tasks passed to [insert], in order, for tests to assert on directly. */
     val insertedTasks = mutableListOf<Task>()
 
-    /** Overrides what [create] returns; defaults to auto-generating a fresh [Task]. */
-    var createResult: Task? = null
-
     fun seed(deviceUuid: String, task: Task) {
         byDeviceUuid.getOrPut(deviceUuid) { mutableListOf() }.add(task)
     }
@@ -30,13 +28,23 @@ class FakeTaskDao : TaskDao {
         historyByDeviceUuid.getOrPut(deviceUuid) { mutableListOf() }.add(entry)
     }
 
-    override fun create(taskTypeId: Long, taskTypeUid: Long): Task? =
-        createResult ?: Task(uid = nextUid++, parametersValues = emptyMap(), taskTypeUid = taskTypeUid)
+    override fun nextUid(): Long = nextUid++
 
-    override fun insert(task: Task, taskTypeId: Long): Long {
+    override fun insert(task: Task, taskTypeId: Long, expiresAt: OffsetDateTime?): Long {
         insertedTasks.add(task)
         return task.uid
     }
+
+    // The delivery queue is covered by TaskDaoJooqImplIntegrationTest against Postgres.
+    override fun markDelivered(taskId: Long): Boolean = false
+
+    override fun markSent(taskIds: Collection<Long>, at: OffsetDateTime) {}
+
+    override fun pendingTasks(deviceUuid: String, now: OffsetDateTime): List<PendingTask> = emptyList()
+
+    override fun pendingTasksToRetry(sentBefore: OffsetDateTime, now: OffsetDateTime): List<PendingTask> = emptyList()
+
+    override fun expirePending(now: OffsetDateTime): List<PendingTask> = emptyList()
 
     override fun get(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Task? =
         byDeviceUuid[deviceUuid]?.firstOrNull { it.taskTypeUid == taskTypeUid && it.uid == taskUid }

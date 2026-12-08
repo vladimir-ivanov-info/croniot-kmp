@@ -45,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.time.ZonedDateTime
+import com.croniot.client.domain.models.TaskDelivery
 
 class TasksDataSourceImplTest {
 
@@ -130,7 +131,16 @@ class TasksDataSourceImplTest {
 
         val result = dataSource.sendNewTask(MessageAddTask("device-1", "10", emptyMap()))
 
-        assertEquals(Outcome.Ok(Unit), result)
+        assertEquals(Outcome.Ok(TaskDelivery.SENT), result)
+    }
+
+    @Test
+    fun `a task the server queued because the device is offline is reported as queued`() = runTest {
+        coEvery { taskApi.addTask(any()) } returns Result(success = true, message = "QUEUED")
+
+        val result = dataSource.sendNewTask(MessageAddTask("device-1", "10", emptyMap()))
+
+        assertEquals(Outcome.Ok(TaskDelivery.QUEUED), result)
     }
 
     @Test
