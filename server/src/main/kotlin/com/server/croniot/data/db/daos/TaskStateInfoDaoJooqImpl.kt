@@ -52,4 +52,12 @@ class TaskStateInfoDaoJooqImpl @Inject constructor(
                 .get(TASK_STATE_INFO.ID)!!
         }
     }
+
+    override fun latestState(taskId: Long): String? =
+        dsl.select(TASK_STATE_INFO.STATE)
+            .from(TASK_STATE_INFO)
+            .where(TASK_STATE_INFO.TASK.eq(taskId))
+            .orderBy(TASK_STATE_INFO.DATE_TIME.desc(), TASK_STATE_INFO.ID.desc())
+            .limit(1)
+            .fetchOne(TASK_STATE_INFO.STATE)
 }

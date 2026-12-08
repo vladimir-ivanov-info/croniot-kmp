@@ -13,6 +13,7 @@ import croniot.messages.MessageAddTask
 import croniot.messages.MessageFactory
 import croniot.messages.MessageRequestTaskStateInfoSync
 import croniot.models.TaskProgressUpdate
+import croniot.models.TaskState
 import croniot.models.TaskStateInfo
 import croniot.models.errors.DomainError
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -33,7 +34,12 @@ class TaskController @Inject constructor(
 
     private val logger = KotlinLogging.logger {}
 
-    fun addTaskProgress(deviceUuid: String, taskProgressUpdate: TaskProgressUpdate) {
+    /**
+     * A state reported by the device: over MQTT (`/iot_to_server/task_progress_update/<uuid>`) or,
+     * for terminal states, also as a durable `task_final` event from the journal
+     * ([com.server.croniot.services.TaskEventTracker], [fromJournal] = true).
+     */
+    fun addTaskProgress(deviceUuid: String, taskProgressUpdate: TaskProgressUpdate, fromJournal: Boolean = false) {
         try {
             measure("messageArrived processing", log = { logger.debug { it } }) {
                 val t0 = System.currentTimeMillis()
@@ -58,6 +64,12 @@ class TaskController @Inject constructor(
                 // println("[RTT] addTaskProgress DB lookups: ${System.currentTimeMillis() - t0}ms (state=$taskState, taskUid=$taskUid)")
 
                 val existingTask = tasksRepository.get(deviceUuid, taskTypeUid, taskUid)
+
+                if (existingTask == null && fromJournal) {
+                    // The journal copy only completes a task the server knows; it never creates one.
+                    logger.debug { "task_final for unknown task $taskUid (type $taskTypeUid) of $deviceUuid, ignored" }
+                    return@measure
+                }
 
                 if (existingTask != null) {
                     measure("existingTask processing", log = { logger.debug { it } }) {
@@ -139,6 +151,14 @@ class TaskController @Inject constructor(
         val task = tasksRepository.get(deviceUuid, taskTypeUid, taskUid) ?: return
         val taskId = tasksRepository.getId(deviceUuid, taskTypeUid, taskUid) ?: return
         logger.debug { "handleExistingTask get: ${System.currentTimeMillis() - t0}ms" }
+
+        // A terminal state is final. This also drops the second copy of a terminal state, which
+        // arrives both by MQTT and by the journal (task_final), in whichever order.
+        val latestState = tasksRepository.getLatestState(taskId)
+        if (latestState != null && TaskState.isTerminal(latestState)) {
+            logger.debug { "Task $taskUid (type $taskTypeUid) of $deviceUuid already ended in $latestState, ignoring $taskState" }
+            return
+        }
 
         val stateInfo = TaskStateInfo(
             task.uid,

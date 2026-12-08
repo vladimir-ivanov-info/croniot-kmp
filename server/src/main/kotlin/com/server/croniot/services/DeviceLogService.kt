@@ -40,6 +40,7 @@ class DeviceLogService @Inject constructor(
     private val livePublisher: DeviceLogLivePublisher,
     private val ingestBatchRecorder: IngestBatchRecorder,
     private val otaEventTracker: OtaEventTracker,
+    private val taskEventTracker: TaskEventTracker,
 ) {
     private val logger = KotlinLogging.logger {}
 
@@ -94,6 +95,7 @@ class DeviceLogService @Inject constructor(
 
         if (stream == LogStream.EVENTS && inserted.isNotEmpty()) {
             otaEventTracker.onEvents(deviceId, inserted.map { it.record })
+            taskEventTracker.onEvents(deviceUuid, inserted.map { it.record })
         }
 
         // After the INSERT, never before: if it threw, nothing reaches the

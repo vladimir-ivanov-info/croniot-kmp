@@ -56,11 +56,11 @@ class TaskService @Inject constructor(
             )
             if (!taskTypeExists) return Result(false, "")
 
+            val taskTypeId = taskTypeRepository.getId(deviceId = deviceId, taskTypeUid = taskTypeUid.toLong())
+                ?: return Result(false, "")
+
             val parametersValuesForDatabase = mutableMapOf<ParameterTask, String>()
             for ((parameterUid, value) in parametersValues) {
-                val taskTypeId = taskTypeRepository.getId(deviceId = deviceId, taskTypeUid = taskTypeUid.toLong())
-                    ?: continue
-
                 val parameterTask = taskTypeRepository.getParameterTaskByUid(
                     parameterUid = parameterUid,
                     taskTypeId = taskTypeId
@@ -72,12 +72,12 @@ class TaskService @Inject constructor(
 
             val taskUid = Random.nextLong(1, 10000001) // TODO use UUID or DB sequence to avoid collisions
             val task = Task(taskUid, parametersValuesForDatabase, taskTypeUid.toLong())
-            taskRepository.create(task)
+            val taskId = taskRepository.create(task, taskTypeId)
             val t2 = System.currentTimeMillis()
             logger.debug { "addTask create task: ${t2 - t1}ms" }
 
             val taskStateInfo = TaskStateInfo(taskUid, ZonedDateTime.now(), TaskState.CREATED.name, 0.0, "")
-            taskRepository.createState(task, taskStateInfo)
+            taskRepository.createTaskState(taskStateInfo, taskId)
             val t3 = System.currentTimeMillis()
             logger.debug { "addTask createState: ${t3 - t2}ms" }
 

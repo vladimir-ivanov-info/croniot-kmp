@@ -15,8 +15,7 @@ import java.time.ZonedDateTime
  * Unit tests for [TaskRepository] using fakes (not mocks) of [com.server.croniot.data.db.daos.TaskDao]
  * and [com.server.croniot.data.db.daos.TaskStateInfoDao]. Most methods here are plain delegation to
  * one of the two DAOs; they are still covered so the wiring (which DAO, which arguments) is verified
- * against realistic fake behavior. [TaskRepository.createState] is intentionally not tested: its body
- * is an empty `TODO` stub with no observable behavior, same as [AccountRepository.getAccountOfDevice].
+ * against realistic fake behavior.
  */
 class TaskRepositoryTest {
 
@@ -70,9 +69,19 @@ class TaskRepositoryTest {
     fun `WHEN create is called by task THEN it inserts the full task`() {
         val task = Task(uid = 7L, parametersValues = emptyMap(), taskTypeUid = 10L)
 
-        repository.create(task)
+        repository.create(task, taskTypeId = 3L)
 
         assertEquals(listOf(task), taskDao.insertedTasks)
+    }
+
+    @Test
+    fun `getLatestState returns the last state stored for the task`() {
+        val now = ZonedDateTime.now()
+        repository.createTaskState(TaskStateInfo(1L, now, "RUNNING", 0.5, ""), taskId = 42L)
+        repository.createTaskState(TaskStateInfo(1L, now, "COMPLETED", 100.0, ""), taskId = 42L)
+
+        assertEquals("COMPLETED", repository.getLatestState(42L))
+        assertNull(repository.getLatestState(43L))
     }
 
     @Test

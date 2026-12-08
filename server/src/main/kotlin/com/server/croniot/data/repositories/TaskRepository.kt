@@ -27,13 +27,10 @@ class TaskRepository @Inject constructor(
         return taskDao.create(taskTypeId, taskTypeUid)
     }
 
-    fun create(task: Task) {
-        taskDao.insert(task)
-    }
+    /** Saves a task created from the app and returns its primary key (what task_state_info.task refers to). */
+    fun create(task: Task, taskTypeId: Long): Long = taskDao.insert(task, taskTypeId)
 
-    fun createState(task: Task, taskStateInfo: TaskStateInfo) {
-        // TODO taskStateInfoDao.insert(task, taskStateInfo)
-    }
+    fun getLatestState(taskId: Long): String? = taskStateInfoDao.latestState(taskId)
 
     fun getAll(deviceUuid: String): List<Task> {
         return taskDao.getAll(deviceUuid)

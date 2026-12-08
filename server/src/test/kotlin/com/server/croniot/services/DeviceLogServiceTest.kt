@@ -26,6 +26,7 @@ class DeviceLogServiceTest {
     private val livePublisher: DeviceLogLivePublisher = mockk(relaxUnitFun = true)
     private val ingestBatchRecorder: IngestBatchRecorder = mockk(relaxUnitFun = true)
     private val otaEventTracker: OtaEventTracker = mockk(relaxUnitFun = true)
+    private val taskEventTracker: TaskEventTracker = mockk(relaxUnitFun = true)
 
     private val service = DeviceLogService(
         deviceLogRepository = deviceLogRepository,
@@ -34,6 +35,7 @@ class DeviceLogServiceTest {
         livePublisher = livePublisher,
         ingestBatchRecorder = ingestBatchRecorder,
         otaEventTracker = otaEventTracker,
+        taskEventTracker = taskEventTracker,
     )
 
     private fun record(seq: Long) = DeviceLogRecord(

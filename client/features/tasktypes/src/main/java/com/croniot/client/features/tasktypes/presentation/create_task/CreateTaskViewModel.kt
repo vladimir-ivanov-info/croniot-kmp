@@ -64,7 +64,8 @@ class CreateTaskViewModel(
             .onEach { state ->
                 val isIoTState = state.state != TaskState.CREATED.name &&
                     state.state != TaskState.UNDEFINED.name &&
-                    state.state != TaskState.ERROR.name
+                    state.state != TaskState.ERROR.name &&
+                    state.state != TaskState.ABORTED.name
                 if (sendTimestampMs > 0 && isIoTState) {
                     Log.d("RTT", "Round-trip: ${System.currentTimeMillis() - sendTimestampMs}ms → ${state.state}")
                     sendTimestampMs = 0
