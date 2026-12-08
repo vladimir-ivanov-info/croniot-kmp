@@ -12,6 +12,7 @@ fun formatStateInfo(info: TaskStateInfo?): String {
     return when (info.state) {
         TaskState.RUNNING.name -> "$stateLabel • ${info.progress.toInt()}% · $time"
         TaskState.ERROR.name -> "Error: ${info.errorMessage.take(50)} · $time"
+        TaskState.ABORTED.name -> "Aborted: ${info.errorMessage.take(50)} · $time"
         else -> "$stateLabel"
     }
 }

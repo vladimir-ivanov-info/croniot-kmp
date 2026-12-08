@@ -7,7 +7,11 @@ interface TaskDao {
 
     fun create(taskTypeId: Long, taskTypeUid: Long): Task?
 
-    fun insert(task: Task): Long
+    /**
+     * Saves a task created from the app: its row (with [Task.uid]) and its parameter values.
+     * Returns the primary key of the new row.
+     */
+    fun insert(task: Task, taskTypeId: Long): Long
 
     fun get(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Task?
 

@@ -39,6 +39,15 @@ class TaskStateFormatterTest {
     }
 
     @Test
+    fun `an aborted task shows why it was aborted and when`() {
+        val message = "The device restarted while the task was running (crash)"
+
+        val result = formatStateInfo(info(TaskState.ABORTED, errorMessage = message))
+
+        assertEquals("Aborted: ${message.take(50)} · 14:05", result)
+    }
+
+    @Test
     fun `WHEN state is neither RUNNING nor ERROR THEN formatStateInfo shows only the humanized label without the time`() {
         val result = formatStateInfo(info(TaskState.COMPLETED))
 

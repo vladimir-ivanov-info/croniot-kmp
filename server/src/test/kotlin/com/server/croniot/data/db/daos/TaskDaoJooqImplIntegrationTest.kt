@@ -177,6 +177,40 @@ class TaskDaoJooqImplIntegrationTest {
     }
 
     @Test
+    fun `insert saves a task from the app with its uid and parameter values`() {
+        val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-insert", taskTypeUid = 3L)
+        PostgresTestcontainer.dsl.execute(
+            "INSERT INTO parameter_task (uid, name, type, task_type) VALUES (5, 'duration', 'number', ?)",
+            taskTypeId,
+        )
+        val duration = croniot.models.ParameterTask(uid = 5L, name = "duration", type = "number", unit = "", description = "")
+        val unknown = croniot.models.ParameterTask(uid = 6L, name = "other", type = "number", unit = "", description = "")
+        val task = croniot.models.Task(uid = 1234L, parametersValues = mapOf(duration to "30", unknown to "x"), taskTypeUid = 3L)
+
+        val taskId = dao.insert(task, taskTypeId)
+
+        assertEquals(taskId, dao.getId(deviceUuid, 3L, 1234L))
+        val found = dao.get(deviceUuid, 3L, 1234L)!!
+        assertEquals(mapOf(5L to "30"), found.parametersValues.mapKeys { it.key.uid })
+    }
+
+    @Test
+    fun `latestState returns the newest state of the task`() {
+        val (deviceUuid, taskTypeId) = insertTaskType(deviceUuid = "dev-latest", taskTypeUid = 1L)
+        val taskId = dao.insert(croniot.models.Task(uid = 55L, parametersValues = emptyMap(), taskTypeUid = 1L), taskTypeId)
+        val t = ZonedDateTime.of(2026, 1, 1, 12, 0, 0, 0, ZoneOffset.UTC)
+
+        assertNull(stateInfoDao.latestState(taskId))
+        stateInfoDao.insert(stateInfo(55L, t, "RUNNING", 50.0), taskId)
+        stateInfoDao.insert(stateInfo(55L, t.plusSeconds(1), "COMPLETED", 100.0), taskId)
+        // Same time as the last one: the later insert wins.
+        stateInfoDao.insert(stateInfo(55L, t.plusSeconds(1), "ERROR", 0.0), taskId)
+
+        assertEquals("ERROR", stateInfoDao.latestState(taskId))
+        assertEquals(taskId, dao.getId(deviceUuid, 1L, 55L))
+    }
+
+    @Test
     fun `WHEN taskId does not exist THEN TaskStateInfoDao insert rejects it`() {
         val stateInfo = stateInfo(
             taskUid = 1L,

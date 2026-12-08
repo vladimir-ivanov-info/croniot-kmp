@@ -83,6 +83,16 @@ class TaskNotificationManager(
                 )
             }
 
+            // Replaces the ongoing progress notification of a task the device's restart interrupted.
+            TaskState.ABORTED -> {
+                notificationHelper.show(
+                    title = taskTypeName,
+                    text = info.errorMessage.ifEmpty { "Aborted" },
+                    channelId = NotificationHelper.CHANNEL_ID_TASK_PROGRESS,
+                    notificationId = notifId,
+                )
+            }
+
             else -> { /* CREATED, RECEIVED, etc. — no notification */ }
         }
     }

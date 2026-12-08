@@ -45,9 +45,36 @@ class TaskDaoJooqImpl @Inject constructor(
         )
     }
 
-    override fun insert(task: Task): Long {
-        // TODO implement jOOQ insert
-        return -1
+    override fun insert(task: Task, taskTypeId: Long): Long = dsl.transactionResult { cfg ->
+        val tx = using(cfg)
+
+        val taskId = tx.insertInto(TASK)
+            .set(TASK.UID, task.uid)
+            .set(TASK.TASK_TYPE, taskTypeId)
+            .returning(TASK.ID)
+            .fetchOne()!!
+            .get(TASK.ID)!!
+
+        if (task.parametersValues.isNotEmpty()) {
+            // The domain ParameterTask only carries the uid the device declared.
+            val parameterIdByUid: Map<Long?, Long?> = tx
+                .select(PARAMETER_TASK.UID, PARAMETER_TASK.ID)
+                .from(PARAMETER_TASK)
+                .where(PARAMETER_TASK.TASK_TYPE.eq(taskTypeId))
+                .fetch()
+                .associate { it.get(PARAMETER_TASK.UID) to it.get(PARAMETER_TASK.ID) }
+
+            for ((parameter, value) in task.parametersValues) {
+                val parameterId = parameterIdByUid[parameter.uid] ?: continue
+                tx.insertInto(TASK_PARAMETER_VALUE)
+                    .set(TASK_PARAMETER_VALUE.ID_TASK, taskId)
+                    .set(TASK_PARAMETER_VALUE.ID_PARAMETER, parameterId)
+                    .set(TASK_PARAMETER_VALUE.VALUE, value)
+                    .execute()
+            }
+        }
+
+        taskId
     }
 
     override fun getId(deviceUuid: String, taskTypeUid: Long, taskUid: Long): Long? =

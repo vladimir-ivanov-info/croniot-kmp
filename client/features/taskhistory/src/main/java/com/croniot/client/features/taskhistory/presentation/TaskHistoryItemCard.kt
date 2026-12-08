@@ -47,7 +47,7 @@ fun TaskHistoryItemCard(item: TaskHistoryItem) {
             icon = Icons.Default.CheckCircle
             iconTint = MaterialTheme.colorScheme.primary
         }
-        TaskState.ERROR.name -> {
+        TaskState.ERROR.name, TaskState.ABORTED.name -> {
             icon = Icons.Default.ErrorOutline
             iconTint = MaterialTheme.colorScheme.error
         }

@@ -68,7 +68,7 @@ class TaskServiceTest {
         val result = service.addTask(message)
 
         assertFalse(result.success)
-        verify(exactly = 0) { taskRepository.create(any<Task>()) }
+        verify(exactly = 0) { taskRepository.create(any<Task>(), any()) }
     }
 
     @Test
@@ -79,7 +79,7 @@ class TaskServiceTest {
         val result = service.addTask(message)
 
         assertFalse(result.success)
-        verify(exactly = 0) { taskRepository.create(any<Task>()) }
+        verify(exactly = 0) { taskRepository.create(any<Task>(), any()) }
     }
 
     @Test
@@ -91,7 +91,7 @@ class TaskServiceTest {
         val result = service.addTask(message)
 
         assertFalse(result.success)
-        verify(exactly = 0) { taskRepository.create(any<Task>()) }
+        verify(exactly = 0) { taskRepository.create(any<Task>(), any()) }
     }
 
     @Test
@@ -109,15 +109,15 @@ class TaskServiceTest {
         every { taskTypeRepository.getId(deviceId = 5L, taskTypeUid = 42L) } returns 7L
         every { taskTypeRepository.getParameterTaskByUid(parameterUid = 1L, taskTypeId = 7L) } returns parameterTask
         val taskSlot = slot<Task>()
-        every { taskRepository.create(capture(taskSlot)) } returns Unit
+        every { taskRepository.create(capture(taskSlot), 7L) } returns 900L
 
         val result = service.addTask(message)
 
         assertTrue(result.success)
         assertEquals(42L, taskSlot.captured.taskTypeUid)
         assertEquals(mapOf(parameterTask to "on"), taskSlot.captured.parametersValues)
-        verify(exactly = 1) { taskRepository.create(any<Task>()) }
-        verify(exactly = 1) { taskRepository.createState(any(), any()) }
+        verify(exactly = 1) { taskRepository.create(any<Task>(), any()) }
+        verify(exactly = 1) { taskRepository.createTaskState(match { it.state == "CREATED" }, 900L) }
     }
 
     @Test
@@ -128,7 +128,7 @@ class TaskServiceTest {
         every { taskTypeRepository.getId(deviceId = 5L, taskTypeUid = 42L) } returns 7L
         every { taskTypeRepository.getParameterTaskByUid(parameterUid = 1L, taskTypeId = 7L) } returns null
         val taskSlot = slot<Task>()
-        every { taskRepository.create(capture(taskSlot)) } returns Unit
+        every { taskRepository.create(capture(taskSlot), 7L) } returns 900L
 
         val result = service.addTask(message)
 

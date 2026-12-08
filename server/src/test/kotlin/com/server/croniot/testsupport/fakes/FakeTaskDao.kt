@@ -33,7 +33,7 @@ class FakeTaskDao : TaskDao {
     override fun create(taskTypeId: Long, taskTypeUid: Long): Task? =
         createResult ?: Task(uid = nextUid++, parametersValues = emptyMap(), taskTypeUid = taskTypeUid)
 
-    override fun insert(task: Task): Long {
+    override fun insert(task: Task, taskTypeId: Long): Long {
         insertedTasks.add(task)
         return task.uid
     }

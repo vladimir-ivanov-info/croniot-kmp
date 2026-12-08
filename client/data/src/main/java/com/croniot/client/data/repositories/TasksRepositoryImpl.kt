@@ -144,7 +144,8 @@ class TasksRepositoryImpl(
             .filter {
                 it.state != TaskState.CREATED.name &&
                     it.state != TaskState.UNDEFINED.name &&
-                    it.state != TaskState.ERROR.name
+                    it.state != TaskState.ERROR.name &&
+                    it.state != TaskState.ABORTED.name
             }
             .maxByOrNull { it.dateTime }
     }

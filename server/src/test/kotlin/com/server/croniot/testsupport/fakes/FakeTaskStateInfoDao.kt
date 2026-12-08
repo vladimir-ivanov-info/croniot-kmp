@@ -13,4 +13,7 @@ class FakeTaskStateInfoDao : TaskStateInfoDao {
         insertedStateInfos.add(taskStateInfo to taskId)
         return nextId++
     }
+
+    override fun latestState(taskId: Long): String? =
+        insertedStateInfos.lastOrNull { it.second == taskId }?.first?.state
 }

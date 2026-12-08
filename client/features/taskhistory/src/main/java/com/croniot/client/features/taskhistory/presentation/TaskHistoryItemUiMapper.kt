@@ -21,6 +21,7 @@ internal fun buildTaskHistoryItem(
     val subtitle = when (state) {
         TaskState.RUNNING.name -> "$stateLabel - ${progress.toInt()}%"
         TaskState.ERROR.name -> "Error: ${errorMessage.take(50)}"
+        TaskState.ABORTED.name -> "Aborted: ${errorMessage.take(50)}"
         else -> stateLabel
     }
 
