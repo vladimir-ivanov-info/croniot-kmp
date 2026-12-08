@@ -1,0 +1,37 @@
+# Solo para la prueba de carga local (run.sh): se aplica encima de docker-compose.prod.yml y, si toca,
+# de docker-compose.small.yml. Imagen construida en local, sin puertos publicados en el host, cada
+# servicio clavado a las CPU de LT_STACK_CPUSET (todos a la misma = una máquina de 1 vCPU) y el
+# generador de carga en otras CPU para que no robe tiempo al stack medido.
+services:
+  server:
+    image: croniot-server:loadtest
+    build:
+      context: ../server
+    ports: !reset []
+    cpuset: "${LT_STACK_CPUSET:-1}"
+    environment:
+      # Todas las placas simuladas salen de la misma IP: sin esto el límite de 5 logins/min las frena
+      CRONIOT_AUTH_RATE_LIMIT_PER_MINUTE: "1000000"
+    volumes: !override
+      - ./loadtest/out/croniot-keystore.p12:/app/croniot-keystore.p12:ro
+      - server_logs:/app/logs
+
+  db:
+    cpuset: "${LT_STACK_CPUSET:-1}"
+
+  mosquitto:
+    ports: !reset []
+    cpuset: "${LT_STACK_CPUSET:-1}"
+
+  loadgen:
+    image: python:3-alpine
+    profiles: ["loadgen"]
+    cpuset: "${LT_GEN_CPUSET:-6-11}"
+    user: "${LT_UID:-1000}:${LT_GID:-1000}"
+    ulimits:
+      nofile: 65536   # una conexión MQTT por placa simulada
+    working_dir: /lt
+    volumes:
+      - ./loadtest:/lt:ro
+      - ./loadtest/out:/out
+    entrypoint: ["python3", "-u", "/lt/loadtest.py"]

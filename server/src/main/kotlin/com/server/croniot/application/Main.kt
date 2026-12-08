@@ -62,7 +62,7 @@ fun Application.module(testing: Boolean = false) {
 
     install(RateLimit) {
         register(RATE_LIMIT_AUTH) {
-            rateLimiter(limit = 5, refillPeriod = 1.minutes)
+            rateLimiter(limit = Global.secrets.authRateLimitPerMinute, refillPeriod = 1.minutes)
             requestKey { call -> call.request.origin.remoteHost }
         }
     }
@@ -232,6 +232,7 @@ fun main() {
             environment = applicationEnvironment { },
             configure = {
                 responseWriteTimeoutSeconds = RESPONSE_WRITE_TIMEOUT_SECONDS
+                Global.secrets.httpCallThreads?.let { callGroupSize = it }
                 connector {
                     host = "0.0.0.0"
                     port = 8090
