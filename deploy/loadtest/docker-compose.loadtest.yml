@@ -28,6 +28,8 @@ services:
     profiles: ["loadgen"]
     cpuset: "${LT_GEN_CPUSET:-6-11}"
     user: "${LT_UID:-1000}:${LT_GID:-1000}"
+    ulimits:
+      nofile: 65536   # una conexión MQTT por placa simulada
     working_dir: /lt
     volumes:
       - ./loadtest:/lt:ro

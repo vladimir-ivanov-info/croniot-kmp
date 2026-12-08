@@ -73,13 +73,19 @@ def main(d):
 
     runs = sorted(glob.glob(f"{d}/run-[0-9]*.json"), key=lambda p: int(re.search(r"run-(\d+)", p).group(1)))
     print("| Placas | RAM servidor med/máx | RAM Postgres med/máx | RAM Mosquitto máx | RAM total máx | Heap máx | Hilos | "
-          "CPU media/máx | MQTT→BD lotes sensores p50/p95 | MQTT→BD logs p50/p95 | Vivo placa→app p50/p95 | "
+          "CPU media/máx (tramo estable) | MQTT→BD lotes sensores p50/p95 | MQTT→BD logs p50/p95 | Vivo placa→app p50/p95 | "
           "Progreso tarea placa→app p50/p95 | Orden app→placa p50/p95 | API p50/p95 (peor) | Pérdidas muestras | Pérdidas logs | Pérdidas vivo |")
     print("|" + "---|" * 17)
     for p in runs:
         n = re.search(r"run-(\d+)", p).group(1)
         r = json.load(open(p))
         st = load_stats(f"{d}/stats-{n}.csv")
+        # RAM y CPU solo del tramo estable (sin la tormenta de logins del arranque, que va aparte)
+        t0, t1 = r.get("steady_epoch") or (0, 0)
+        if not t0 and st:  # resultados antiguos: el muestreo acaba `drain` s después del tramo
+            end = max(t for rows in st.values() for t, _, _ in rows)
+            t0, t1 = end - r["duration_s"] - 20, end - 20
+        st = {k: [x for x in v if t0 <= x[0] <= t1] for k, v in st.items()}
         db = json.load(open(f"{d}/db-{n}.json")) if os.path.exists(f"{d}/db-{n}.json") else {}
         s = r["stats"]
         jvm = [x for x in r["jvm"] if "heap_mb" in x]
@@ -93,7 +99,7 @@ def main(d):
                if k.startswith("http_") and k not in ("http_iot_login", "http_register_sensor_type",
                                                        "http_register_task_type", "http_app_login")]
         worst = max(api, key=lambda kv: kv[1]["p95"] or 0) if api else None
-        live_exp = s.get("live_sent", 0) * r.get("live_watched_ratio", 1)
+        live_exp = s.get("live_sent_watched", s.get("live_sent", 0) * r.get("live_watched_ratio", 1))
         api_txt = f"{worst[1]['p50']:.0f} / {worst[1]['p95']:.0f} ({worst[0][5:]})" if worst else "–"
         print(f"| {n} | {mem(st, 'server')[0]} / {mem(st, 'server')[1]} | {mem(st, 'db')[0]} / {mem(st, 'db')[1]} | "
               f"{mem(st, 'mosquitto')[1]} | {round(max(totals.values())) if totals else '–'} | {heap:.0f} | {thr} | "

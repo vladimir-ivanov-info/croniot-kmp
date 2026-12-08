@@ -11,7 +11,8 @@
 # Variables: LT_STACK_CPUSET (CPU del stack; por defecto "1" en small y "0-5" en large),
 # LT_GEN_CPUSET (CPU del generador, "6-11"), LT_NAME (subcarpeta de resultados, por defecto el perfil), SEED_SENSOR_ROWS (historial de sensor_data, 5 000 000),
 # SEED_LOG_ROWS (600 000), SEED_TASKS (8 640 tareas = 90 días a una cada 15 min), HEAVY_AT (placas
-# con carga de fondo durante las consultas pesadas, 50), LT_EXTRA (argumentos extra para `run`).
+# con carga de fondo durante las consultas pesadas, 50), LOGIN_MAX (por encima, las placas no hacen
+# login IoT al arrancar, solo MQTT; 1000), LT_EXTRA (argumentos extra para `run`).
 set -euo pipefail
 
 PROFILE=${1:?uso: run.sh <small|large> "<niveles>" [segundos]}
@@ -42,7 +43,15 @@ MAX=$(echo "$LEVELS" | tr ' ' '\n' | sort -n | tail -1)
 HEAVY_AT=${HEAVY_AT:-50}
 [ "$HEAVY_AT" -gt "$MAX" ] && HEAVY_AT=$MAX
 
-cleanup() { "${DC[@]}" --profile loadgen down -v --remove-orphans >/dev/null 2>&1 || true; }
+cleanup() {
+  if [ -n "${OUT:-}" ] && [ -d "$OUT" ]; then  # últimos logs de cada servicio, para diagnosticar
+    for s in server db mosquitto; do "${DC[@]}" logs --no-color --tail 300 "$s" > "$OUT/log-$s.txt" 2>&1 || true; done
+    # y todos los avisos/errores del servidor (también los de antes de un reinicio), sin el INFO
+    "${DC[@]}" logs --no-color server 2>&1 | grep -E 'WARN|ERROR|Exception|OutOfMemory|Terminating' \
+      > "$OUT/log-server-errores.txt" || true
+  fi
+  "${DC[@]}" --profile loadgen down -v --remove-orphans >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 cleanup
 
@@ -123,8 +132,11 @@ sleep 15
 for N in $LEVELS; do
   RID=$(date +%s)
   sample "$OUT/stats-$N.csv" & SP=$!
+  # Por encima de LOGIN_MAX placas no se repite la tormenta de logins (ya medida en los niveles
+  # bajos): las placas solo se conectan por MQTT, como tras reiniciar el servidor.
+  NOLOGIN=""; [ "$N" -gt "${LOGIN_MAX:-1000}" ] && NOLOGIN="--no-login"
   loadgen run --boards "$N" --duration "$DUR" --run-id "$RID" --state "/out/$NAME/state.json" \
-    --out "/out/$NAME/run-$N.json" ${LT_EXTRA:-} | tail -1
+    --out "/out/$NAME/run-$N.json" $NOLOGIN ${LT_EXTRA:-} | tail -1
   kill $SP; wait $SP 2>/dev/null || true
   BASE=$(python3 -c "import json;print(json.load(open('$OUT/run-$N.json'))['boot_base'])")
   "${PSQL[@]}" -c "select json_build_object(

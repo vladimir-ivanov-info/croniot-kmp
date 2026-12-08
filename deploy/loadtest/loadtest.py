@@ -370,6 +370,8 @@ class Ctx:
         self.stats = {}
         self.stop = False
         self.run_id = a.run_id
+        self.raw = []  # (s desde el inicio, stream, ms) de cada ack: para ver si las colas se agrupan
+        self.t0 = time.perf_counter()
 
     def inc(self, k, n=1):
         self.stats[k] = self.stats.get(k, 0) + n
@@ -390,6 +392,7 @@ class Board:
         self.samples = {uid: [] for uid, _ in SENSORS}
         self.logs = []
         self.mqtt = None
+        self.watched = False
 
     # --- MQTT entrante ---
     def on_message(self, topic, payload):
@@ -402,6 +405,7 @@ class Board:
             for last, t, n in self.pending[stream]:
                 if last <= m["upToSeq"]:
                     c.lat.add(("mqtt_bd_" + m["stream"]), (now - t) * 1000)
+                    c.raw.append((round(t - c.t0, 2), m["stream"][0], round((now - t) * 1000)))
                     c.inc(f"acked_{m['stream']}", n)
                 else:
                     keep.append((last, t, n))
@@ -461,6 +465,8 @@ class Board:
             # value = instante de envío (ms): el servidor lo reenvía tal cual a la app, que mide la latencia
             self.mqtt.publish(f"/{self.uuid}/sensor_data", json.dumps({"sensorTypeUid": uid, "value": str(now_ms())}), qos=2)
             self.ctx.inc("live_sent")
+            if self.watched:  # alguna app la mira: debería llegarle (pérdidas exactas, no estimadas)
+                self.ctx.inc("live_sent_watched")
 
     async def sample_loop(self, rate):
         while not self.ctx.stop:
@@ -510,7 +516,8 @@ class Board:
         while not self.ctx.stop:
             flush()
             await asyncio.sleep(period)
-        flush()
+        # Sin volcado final: que todas las placas publicaran a la vez al parar sería una ráfaga que
+        # no pasa en la realidad (y lo que no se envió tampoco cuenta como enviado).
 
     def flush_logs(self):
         while self.logs:
@@ -677,13 +684,24 @@ async def cmd_run(a):
 
     async def boot(b, delay):
         await asyncio.sleep(delay)
-        async with sem:
-            if a.login:
-                await b.login(http_)
-        await b.connect()
+        try:
+            async with sem:
+                if a.login:
+                    await b.login(http_)
+            await b.connect()
+        except Exception as e:  # una placa que no llega a conectar se cuenta, no tumba la prueba
+            ctx.inc("boot_errors")
+            ctx.stats.setdefault("boot_error_samples", [])
+            if len(ctx.stats["boot_error_samples"]) < 5:
+                ctx.stats["boot_error_samples"].append(repr(e)[:160])
+            if b.mqtt:
+                await b.mqtt.close(graceful=False)
+            b.mqtt = None
 
     await asyncio.gather(*(boot(b, a.ramp * i / max(1, len(boards))) for i, b in enumerate(boards)))
     boot_s = time.time() - t0
+    boards = [b for b in boards if b.mqtt and not b.mqtt.closed]
+    ctx.stats["boards_connected"] = len(boards)
 
     # 2) apps: una por cuenta (hasta --apps), cada una mira las placas de su cuenta
     by_acc = {}
@@ -693,9 +711,15 @@ async def cmd_run(a):
     for i, acc in enumerate(state["accounts"][:a.apps]):
         if acc["email"] in by_acc:
             app = App(ctx, acc, by_acc[acc["email"]], i)
-            if await app.start(http_):
-                apps.append(app)
+            try:
+                if await app.start(http_):
+                    apps.append(app)
+            except Exception as e:
+                ctx.inc("app_start_errors")
+                ctx.stats.setdefault("boot_error_samples", []).append("app: " + repr(e)[:160])
     watched = {b["uuid"] for app in apps for b in app.boards}
+    for b in boards:
+        b.watched = b.uuid in watched
 
     metrics = []
     ctx.stats["boot_seconds"] = round(boot_s, 1)
@@ -707,9 +731,6 @@ async def cmd_run(a):
     # live_sent solo cuenta para pérdidas si alguna app mira esa placa
     await asyncio.sleep(a.duration)
     ctx.stop = True
-    for b in boards:  # último volcado de lo pendiente
-        b.flush_samples()
-        b.flush_logs()
     await asyncio.sleep(a.drain)  # margen para que lleguen los últimos acks
     for r in runners:
         r.cancel()
@@ -727,9 +748,10 @@ async def cmd_run(a):
                             "logs": a.log_rate, "log_period": a.log_period, "events": a.event_rate,
                             "task_period": a.task_period},
         "boot_base": base_boot, "measured_s": round(time.time() - t_start - a.drain, 1),
+        "steady_epoch": [round(t_start), round(t_start + a.duration)],  # sin la tormenta de arranque
         "stats": ctx.stats, "unacked": unacked, "mqtt_inflight_end": inflight,
         "live_watched_ratio": round(live_watched_ratio, 3),
-        "latency_ms": ctx.lat.summary(), "jvm": metrics,
+        "latency_ms": ctx.lat.summary(), "jvm": metrics, "acks_raw": ctx.raw,
     }
     with open(a.out, "w") as f:
         json.dump(res, f, indent=1)
